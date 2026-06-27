@@ -71,9 +71,11 @@ Ces règles ne doivent pas être violées sans décision explicite :
 
 ## 6. Décorations
 
-- Types : `sticker`, `text`, `image`.
+- Types : `sticker`, `image`. **Le texte a été retiré** (décision commanditaire) :
+  seules les décorations image sont disponibles. Pas de saisie de texte en capture,
+  en admin ni en déco officielle.
 - Position en **% du canvas** (indépendante de la résolution de sortie).
-- **Création réservée à l'admin** : l'admin importe/configure stickers et textes ;
+- **Création réservée à l'admin** : l'admin importe/configure les stickers ;
   l'invité ne fait que **les utiliser** (placer ceux mis à disposition). L'invité
   n'importe pas ses propres images.
 - **Manipulation par l'invité** : libre (déplacer / pivoter / redimensionner /
@@ -81,7 +83,9 @@ Ces règles ne doivent pas être violées sans décision explicite :
 - Décoration **officielle** : configurée par l'admin (protégée par PIN), position
   **verrouillée**. Particularité : l'**invité peut choisir de l'afficher ou non**
   sur sa photo (visibilité à sa main, mais pas le positionnement).
-- Persistance : stickers, textes et déco officielle dans `settings.json`.
+- Persistance : stickers et déco officielle dans `settings.json`. Au chargement,
+  une déco officielle enregistrée en ancien type `text` est ignorée (traitée comme
+  absente).
 
 ## 7. Stockage & format de sortie
 
@@ -122,7 +126,7 @@ Ces règles ne doivent pas être violées sans décision explicite :
 - **Thème** : on conserve **uniquement `studio`**. Festif et Minimal sont retirés
   (plus de sélecteur de thème). *(Divergence avec l'actuel — à nettoyer.)*
 - Réglages : accent, taille boutons, **zoom par objectif**, **dossier de
-  stockage des photos**, gestion stickers/textes/déco officielle.
+  stockage des photos**, gestion des stickers et de la déco officielle (image).
 - **Purge des photos** : « tout effacer » et/ou « effacer avant une date ».
 
 ## 10. Écarts spéc ↔ existant à résorber

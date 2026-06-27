@@ -1,13 +1,12 @@
-import { Component, OnInit, signal, inject, output } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, inject, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StorageService } from '../../core/services/storage.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { DecorationService } from '../../core/services/decoration.service';
-import { OfficialDeco } from '../../core/services/decoration.service';
 import { CameraService } from '../../core/services/camera.service';
 
-type AdminTab = 'settings' | 'stickers' | 'textes' | 'officielle';
+type AdminTab = 'settings' | 'stickers';
 
 @Component({
   selector: 'app-admin',
@@ -16,7 +15,7 @@ type AdminTab = 'settings' | 'stickers' | 'textes' | 'officielle';
   templateUrl: './admin.component.html',
   styleUrl: './admin.component.scss',
 })
-export class AdminComponent implements OnInit {
+export class AdminComponent implements OnInit, OnDestroy {
   protected storage = inject(StorageService);
   protected theme = inject(ThemeService);
   protected decoService = inject(DecorationService);
@@ -30,7 +29,11 @@ export class AdminComponent implements OnInit {
   adminPin = '1234';
 
   activeTab = signal<AdminTab>('settings');
-  tabs: AdminTab[] = ['settings', 'stickers', 'textes', 'officielle'];
+  tabs: AdminTab[] = ['settings', 'stickers'];
+
+  // Plein écran (réservé à l'admin). Reflète l'état réel du document.
+  isFullscreen = signal(!!document.fullscreenElement);
+  private onFsChange = () => this.isFullscreen.set(!!document.fullscreenElement);
 
   // Settings
   accentColor = signal('#d4a574');
@@ -38,15 +41,6 @@ export class AdminComponent implements OnInit {
   // Rotation par objectif (0 ou 180°) — corrige les caméras montées à l'envers.
   lensNormalRot = signal(180);
   lensWideRot = signal(0);
-
-  // Official deco
-  officialText = signal('');
-  officialFont = "Georgia, 'Times New Roman', serif";
-  officialColor = '#ffffff';
-  officialBg = 'none';
-  officialEnabled = signal(false);
-  officialX = signal(50);
-  officialY = signal(90);
 
   async ngOnInit(): Promise<void> {
     const s = await this.storage.getSettings();
@@ -57,16 +51,22 @@ export class AdminComponent implements OnInit {
     this.lensNormalRot.set(lr['normal'] ?? 180);
     this.lensWideRot.set(lr['wide'] ?? 0);
     await this.decoService.loadFromStorage();
+    document.addEventListener('fullscreenchange', this.onFsChange);
+  }
 
-    const od = this.decoService.officialDeco();
-    if (od) {
-      this.officialText.set(od.text ?? '');
-      this.officialFont = od.font ?? this.officialFont;
-      this.officialColor = od.color ?? '#ffffff';
-      this.officialBg = od.bg ?? 'none';
-      this.officialEnabled.set(od.enabled ?? false);
-      this.officialX.set(od.x ?? 50);
-      this.officialY.set(od.y ?? 90);
+  ngOnDestroy(): void {
+    document.removeEventListener('fullscreenchange', this.onFsChange);
+  }
+
+  async toggleFullscreen(): Promise<void> {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Plein écran refusé par le navigateur (ex. hors interaction utilisateur) : on ignore.
     }
   }
 
@@ -94,31 +94,6 @@ export class AdminComponent implements OnInit {
     this.activeTab.set('settings');
   }
 
-  async saveOfficialDeco(): Promise<void> {
-    const od: OfficialDeco = {
-      id: 'official',
-      kind: 'text',
-      text: this.officialText(),
-      font: this.officialFont,
-      color: this.officialColor,
-      bg: this.officialBg,
-      x: this.officialX(),
-      y: this.officialY(),
-      scale: 1,
-      rotate: 0,
-      enabled: this.officialEnabled(),
-    };
-    await this.decoService.setOfficialDeco(od);
-  }
-
-  async toggleOfficialDeco(): Promise<void> {
-    const current = this.decoService.officialDeco();
-    if (current) {
-      await this.decoService.setOfficialDeco({ ...current, enabled: !current.enabled });
-      this.officialEnabled.set(!this.officialEnabled());
-    }
-  }
-
   onStickerFile(event: Event): void {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -139,9 +114,5 @@ export class AdminComponent implements OnInit {
 
   async removeSticker(id: string): Promise<void> {
     await this.decoService.removeCustomSticker(id);
-  }
-
-  async removeText(id: string): Promise<void> {
-    await this.decoService.removeSavedText(id);
   }
 }

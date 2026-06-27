@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 
 export interface Decoration {
   id: string;
-  kind: 'sticker' | 'text' | 'image';
+  kind: 'sticker' | 'image';
   x: number; // % of canvas width
   y: number; // % of canvas height
   scale: number;
@@ -11,12 +11,6 @@ export interface Decoration {
   locked?: boolean;
   // sticker
   stickerId?: string;
-  // text
-  text?: string;
-  font?: string;
-  weight?: number;
-  color?: string;
-  bg?: string;
   // image
   sourceId?: string;
   imageUrl?: string; // raw data URL, kept so image decos survive a reload
@@ -27,14 +21,6 @@ export const PHOTO_H = 1800;
 // Plafond de largeur de sortie : limite la taille fichier / le temps canvas
 // même quand la source still dépasse (capteur 64MP, etc.).
 export const PHOTO_MAX_W = 4000;
-
-const TEXT_FONTS: { label: string; value: string; weight: number }[] = [
-  { label: 'Élégant (serif)', value: "Georgia, 'Times New Roman', serif", weight: 600 },
-  { label: 'Moderne (sans)', value: "'Inter Tight', Helvetica, sans-serif", weight: 700 },
-  { label: 'Festif (script)', value: "'Brush Script MT', cursive", weight: 700 },
-  { label: 'Bold (Impact)', value: "Impact, 'Arial Black', sans-serif", weight: 900 },
-  { label: 'Mono', value: "'JetBrains Mono', monospace", weight: 600 },
-];
 
 @Injectable({ providedIn: 'root' })
 export class CompositingService {
@@ -127,33 +113,6 @@ export class CompositingService {
         const dh = dw / aspect;
         ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
       }
-    } else if (deco.kind === 'text') {
-      const fontSize = 60 * deco.scale * (W / 1920);
-      const fontDef = TEXT_FONTS[1];
-      const font = deco.font ?? fontDef.value;
-      const weight = deco.weight ?? 700;
-      ctx.font = `${weight} ${fontSize}px ${font}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const m = ctx.measureText(deco.text ?? '');
-      const padX = fontSize * 0.5;
-      const padY = fontSize * 0.3;
-      if (deco.bg && deco.bg !== 'none') {
-        const w = m.width + padX * 2;
-        const h = fontSize + padY * 2;
-        const r = h / 2;
-        ctx.fillStyle = deco.bg;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, r);
-        else ctx.rect(-w / 2, -h / 2, w, h);
-        ctx.fill();
-      } else {
-        ctx.shadowColor = 'rgba(0,0,0,0.7)';
-        ctx.shadowBlur = 20;
-        ctx.shadowOffsetY = 4;
-      }
-      ctx.fillStyle = deco.color ?? '#ffffff';
-      ctx.fillText(deco.text ?? '', 0, 0);
     }
 
     ctx.restore();

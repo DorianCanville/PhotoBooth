@@ -36,7 +36,7 @@
         <div class="pb-chips">
           @for (t of tabs; track t) {
             <button class="pb-chip" [class.active]="activeTab() === t" (click)="activeTab.set(t)">
-              {{ t === 'settings' ? 'Paramètres' : t === 'stickers' ? 'Stickers' : t === 'textes' ? 'Textes' : 'Déco off.' }}
+              {{ t === 'settings' ? 'Paramètres' : 'Stickers' }}
             </button>
           }
         </div>
@@ -69,6 +69,12 @@
               {{ lensWideRot() === 180 ? 'Retournée 180°' : 'Normale 0°' }}
             </button>
           </div>
+          <div class="settings-row">
+            <label class="settings-label">Affichage plein écran</label>
+            <button class="pb-btn" [class.pb-btn-accent]="isFullscreen()" (click)="toggleFullscreen()">
+              {{ isFullscreen() ? 'Quitter le plein écran' : 'Plein écran' }}
+            </button>
+          </div>
           <div class="settings-actions">
             <button class="pb-btn pb-btn-accent" (click)="saveSettings()">Enregistrer</button>
           </div>
@@ -97,56 +103,6 @@
         </div>
       }
 
-      <!-- TEXTES TAB -->
-      @if (activeTab() === 'textes') {
-        <div class="tab-content">
-          @if (decoService.savedTexts().length === 0) {
-            <p class="empty-msg">Aucun texte sauvé. Ajoutez des textes depuis la capture.</p>
-          }
-          <div class="text-list">
-            @for (t of decoService.savedTexts(); track t.id) {
-              <div class="text-item">
-                <span [style.font-family]="t.font" [style.color]="t.color">{{ t.text }}</span>
-                <button class="pb-btn pb-btn-ghost remove-btn" (click)="removeText(t.id)">✕</button>
-              </div>
-            }
-          </div>
-        </div>
-      }
-
-      <!-- DÉCO OFFICIELLE TAB -->
-      @if (activeTab() === 'officielle') {
-        <div class="tab-content">
-          <div class="settings-row">
-            <label class="settings-label">Texte</label>
-            <input class="text-input" type="text" placeholder="Texte officiel…"
-              [value]="officialText()" (input)="officialText.set($any($event.target).value)" />
-          </div>
-          <div class="settings-row">
-            <label class="settings-label">Couleur</label>
-            <input type="color" [value]="officialColor" (input)="officialColor = $any($event.target).value" class="color-picker" />
-          </div>
-          <div class="settings-row">
-            <label class="settings-label">Position X (%)</label>
-            <input type="range" min="5" max="95" [value]="officialX()" (input)="officialX.set(+$any($event.target).value)" class="range-input" />
-            <span>{{ officialX() }}%</span>
-          </div>
-          <div class="settings-row">
-            <label class="settings-label">Position Y (%)</label>
-            <input type="range" min="5" max="95" [value]="officialY()" (input)="officialY.set(+$any($event.target).value)" class="range-input" />
-            <span>{{ officialY() }}%</span>
-          </div>
-          <div class="settings-row">
-            <label class="settings-label">Activée</label>
-            <button class="pb-btn" [class.pb-btn-accent]="officialEnabled()" (click)="officialEnabled.set(!officialEnabled())">
-              {{ officialEnabled() ? 'Oui' : 'Non' }}
-            </button>
-          </div>
-          <div class="settings-actions">
-            <button class="pb-btn pb-btn-accent" (click)="saveOfficialDeco()">Enregistrer déco</button>
-          </div>
-        </div>
-      }
     </div>
   }
 </div>

@@ -9,7 +9,7 @@
 | Fonction | Statut | Détails |
 |---|---|---|
 | Aperçu caméra live | ✅ | Flux unique, résolution fixe par objectif. Aperçu plein écran. |
-| Choix d'objectif `normal` / `wide` | ✅ | `normal` = 64MP Arducam (par défaut) · `wide` = imx708. Détection par libellé puis par ordre d'énumération. |
+| Choix d'objectif `normal` / `wide` | ✅ | `normal` = 64MP Arducam (par défaut) · `wide` = imx708. Détection par libellé puis par ordre d'énumération. Chaque objectif = une caméra **distincte** : un objectif sans caméra détectée a son **bouton grisé** (et le démarrage bascule sur un objectif disponible). |
 | Orientation par objectif | ✅ | Rotation 0/180° **configurable en admin** (`lensRotation`), défaut normal=180 / wide=0. Aperçu + capture. |
 | Minuteur 3 / 5 / 10 / 15 s | ✅ | Bips de décompte (`AudioService`). |
 | Mode rafale (burst) | ✅ | 4 photos, intervalle ~2 s, mini-décompte entre les prises. |
@@ -24,9 +24,9 @@
 | Fonction | Statut | Détails |
 |---|---|---|
 | Stickers personnalisés | ✅ | Import image, placement (x, y, échelle, rotation), persistés dans `settings.json`. |
-| Textes enregistrés | ✅ | Objets riches : police, graisse, couleur, fond. Migration depuis ancien format `string[]`. |
+| Textes | ❌ | **Retiré** (décision commanditaire) : déco image uniquement. Plus de saisie de texte (capture, admin, officielle). |
 | Couche de manipulation tactile | ✅ | `decoration-layer.component` : déplacer / pivoter / redimensionner. |
-| Décoration « officielle » | ✅ | Sticker/texte/image imposé sur toutes les photos, activable, position verrouillable. Protégée par PIN. |
+| Décoration « officielle » | ✅ | Sticker/image imposé sur toutes les photos, activable, position verrouillable. Protégée par PIN. Une ancienne officielle texte est ignorée au chargement. |
 | Verrouillage de position (admin) | ✅ | Une déco peut être figée (non déplaçable/supprimable par l'utilisateur). |
 
 ## 3. Galerie (`features/gallery`)
@@ -54,7 +54,8 @@
 | Thème | ✅ | `studio` uniquement (tokens CSS appliqués à la racine). Festif/Minimal et le sélecteur retirés (spéc §7). |
 | Couleur d'accent personnalisée | ✅ | `accentOverride`. |
 | Taille des boutons | ✅ | `buttonSize` → `--pb-btn-scale`. |
-| Gestion stickers / textes / déco officielle | ✅ | Onglets dédiés. |
+| Plein écran | ✅ | Bouton (onglet Paramètres, admin uniquement) basculant le site en/hors plein écran via l'API Fullscreen. |
+| Gestion stickers | ✅ | Onglet « Stickers ». Onglets « Textes » et « Déco off. » (texte) retirés ; la déco officielle image/sticker se gère via `official-editor`. |
 
 ## 6. Backend (`backend/src`)
 

@@ -15,16 +15,6 @@ export interface CustomSticker {
   lockedPosition?: boolean;
 }
 
-export interface SavedText {
-  id: string;
-  text: string;
-  font: string;
-  weight: number;
-  color: string;
-  bg: string;
-  byAdmin?: boolean;
-}
-
 export interface OfficialDeco extends Decoration {
   enabled: boolean;
 }
@@ -50,7 +40,6 @@ export class DecorationService {
 
   decorations = signal<Decoration[]>([]);
   customStickers = signal<CustomSticker[]>([]);
-  savedTexts = signal<SavedText[]>([]);
   officialDeco = signal<OfficialDeco | null>(null);
 
   // ── Shared admin state (picker is the admin surface, like the mockup) ──────
@@ -67,8 +56,10 @@ export class DecorationService {
     try {
       const s = await this.storage.getSettings();
       this.customStickers.set((s['customStickers'] as CustomSticker[]) ?? []);
-      this.savedTexts.set(this.migrateSavedTexts(s['savedTexts']));
-      const od = (s['officialDeco'] as OfficialDeco) ?? null;
+      let od: OfficialDeco | null = (s['officialDeco'] as OfficialDeco) ?? null;
+      // La fonctionnalité texte a été retirée : une officielle enregistrée en
+      // type 'text' n'est plus rendable → on la considère comme absente.
+      if (od && (od.kind as string) === 'text') od = null;
       this.officialDeco.set(od);
       // Re-cache the official image so it renders/exports after a reload
       if (od && od.kind === 'image' && od.imageUrl) {
@@ -76,17 +67,6 @@ export class DecorationService {
       }
       this.adminPin = (s['adminPin'] as string) || '1234';
     } catch { /* backend may not be up yet */ }
-  }
-
-  /** Old builds stored savedTexts as string[]; upgrade to rich objects. */
-  private migrateSavedTexts(raw: unknown): SavedText[] {
-    if (!Array.isArray(raw)) return [];
-    return raw.map((t): SavedText => {
-      if (typeof t === 'string') {
-        return { id: newId('txt'), text: t, font: "'Inter Tight', Helvetica, sans-serif", weight: 700, color: '#ffffff', bg: 'none' };
-      }
-      return t as SavedText;
-    });
   }
 
   // ── Admin ──────────────────────────────────────────────────────────────────
@@ -146,38 +126,6 @@ export class DecorationService {
 
   private async persistStickers(): Promise<void> {
     await this.storage.saveSettings({ customStickers: this.customStickers() });
-  }
-
-  // ── Saved texts (rich objects) ───────────────────────────────────────────────
-  async addSavedText(cfg: Omit<SavedText, 'id'>): Promise<void> {
-    const exists = this.savedTexts().some(s =>
-      s.text === cfg.text && s.font === cfg.font && s.color === cfg.color && s.bg === cfg.bg);
-    if (exists) return;
-    this.savedTexts.update(list => [...list, { ...cfg, id: newId('txt') }]);
-    await this.persistTexts();
-  }
-
-  async updateSavedText(id: string, cfg: Partial<SavedText>): Promise<void> {
-    this.savedTexts.update(list => list.map(s => s.id === id ? { ...s, ...cfg } : s));
-    await this.persistTexts();
-  }
-
-  async removeSavedText(id: string): Promise<void> {
-    this.savedTexts.update(list => list.filter(s => {
-      if (s.id !== id) return true;
-      // Admin-owned texts can only be removed in admin mode
-      return !!s.byAdmin && !this.adminUnlocked();
-    }));
-    await this.persistTexts();
-  }
-
-  async clearSavedTexts(): Promise<void> {
-    this.savedTexts.set([]);
-    await this.persistTexts();
-  }
-
-  private async persistTexts(): Promise<void> {
-    await this.storage.saveSettings({ savedTexts: this.savedTexts() });
   }
 
   // ── Official deco ────────────────────────────────────────────────────────────

@@ -81,6 +81,15 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
       const lr = s['lensRotation'] as Partial<Record<LensMode, number>> | undefined;
       if (lr) this.camera.setLensRotation(lr);
     } catch { /* backend indisponible : on garde les valeurs par défaut */ }
+
+    // Détecte les caméras avant d'ouvrir le flux : si l'objectif par défaut
+    // ('normal') n'est pas branché, on bascule sur un objectif réellement
+    // disponible (sinon écran noir au démarrage).
+    await this.camera.resolveDevices();
+    const available = this.camera.availableLenses();
+    if (available.length && !available.includes(this.lens())) {
+      this.lens.set(available[0]);
+    }
     this.camera.start(this.videoElRef.nativeElement, this.lens());
   }
 
@@ -89,6 +98,8 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   }
 
   changeLens(l: LensMode): void {
+    // Objectif sans caméra détectée → ignore (le bouton est de toute façon grisé).
+    if (!this.camera.isLensAvailable(l)) return;
     this.lens.set(l);
     this.camera.start(this.videoElRef.nativeElement, l);
   }

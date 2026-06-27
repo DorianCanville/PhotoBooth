@@ -35,18 +35,6 @@ interface LayerItem {
       @if ((item.deco.kind === 'sticker' || item.deco.kind === 'image') && getStickerUrl(item.deco)) {
         <img [src]="getStickerUrl(item.deco)!" class="deco-img" [style.width.px]="baseSize() * item.deco.scale" />
       }
-      @if (item.deco.kind === 'text') {
-        <span class="deco-text"
-          [style.font-size.px]="textSize(item.deco)"
-          [style.font-family]="item.deco.font"
-          [style.font-weight]="item.deco.weight"
-          [style.color]="item.deco.color"
-          [style.background]="item.deco.bg !== 'none' ? item.deco.bg : 'transparent'"
-          [style.padding]="item.deco.bg !== 'none' ? '0.3em 0.7em' : '0'"
-          [style.border-radius.px]="999"
-          [style.text-shadow]="item.deco.bg === 'none' ? '0 4px 16px rgba(0,0,0,0.6)' : 'none'"
-        >{{ item.deco.text }}</span>
-      }
 
       <!-- Lock badge for non-movable decorations -->
       @if (item.showLock) {
@@ -146,10 +134,6 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
 
   itemTransform(deco: Decoration): string {
     return `translate(-50%, -50%) rotate(${deco.rotate}deg)`;
-  }
-
-  textSize(deco: Decoration): number {
-    return 60 * (deco.scale ?? 1) * (this.stageWidth() / 1920);
   }
 
   getStickerUrl(deco: Decoration): string | null {

@@ -126,7 +126,10 @@
           <span class="pb-label">Objectif</span>
           <div class="pb-chip-group">
             @for (l of lensModes; track l) {
-              <button class="pb-chip" [class.active]="lens() === l" (click)="changeLens(l)">
+              <button class="pb-chip" [class.active]="lens() === l"
+                [disabled]="!camera.availableLenses().includes(l)"
+                [title]="camera.availableLenses().includes(l) ? '' : 'Caméra non détectée'"
+                (click)="changeLens(l)">
                 {{ l === 'normal' ? 'Classique' : 'Grand angle' }}
               </button>
             }

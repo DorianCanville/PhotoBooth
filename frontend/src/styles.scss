@@ -186,6 +186,11 @@ html, body {
     color: var(--pb-accent-text);
     font-weight: 600;
   }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 }
 
 /* ── Inline SVG icons (replace color emoji absent on the Pi) ── */

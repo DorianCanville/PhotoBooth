@@ -15,6 +15,11 @@ export class CameraService {
   readonly ready = signal(false);
   readonly error = signal<string | null>(null);
 
+  // Objectifs réellement disponibles = associés à une caméra physique DISTINCTE
+  // et détectée. Sert à griser le bouton d'un objectif absent (ex. grand-angle
+  // imx708 non branché → seule la 64MP présente → 'wide' indisponible).
+  readonly availableLenses = signal<LensMode[]>([]);
+
   private stream: MediaStream | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private deviceIds = new Map<LensMode, string>();
@@ -107,9 +112,12 @@ export class CameraService {
 
   /**
    * Découvre les caméras physiques une seule fois et les associe aux modes.
-   * cam0 = imx708 (grand angle), cam1 = arducam 64MP (défaut).
+   * cam0 = imx708 (grand angle), cam1 = arducam 64MP (défaut). Chaque objectif
+   * reçoit une caméra DISTINCTE : si une seule caméra est présente, le second
+   * objectif reste sans device → marqué indisponible (bouton grisé). Public pour
+   * que la capture connaisse les objectifs disponibles avant d'ouvrir le flux.
    */
-  private async resolveDevices(): Promise<void> {
+  async resolveDevices(): Promise<void> {
     if (this.devicesResolved) return;
 
     // Les libellés ne sont exposés qu'après une première autorisation caméra.
@@ -127,27 +135,44 @@ export class CameraService {
     console.log('[CameraService] Caméras détectées :',
       cams.map((c, i) => ({ index: i, label: c.label || '(libellé masqué)', deviceId: c.deviceId.slice(0, 12) + '…' })));
 
-    // 1) Association par mots-clés dans le libellé.
+    // Un device ne peut être attribué qu'à UN seul objectif (sinon « wide »
+    // retomberait sur la 64MP et paraîtrait juste zoomé, alors qu'aucun vrai
+    // grand-angle n'est branché).
+    const taken = new Set<string>();
+
+    // 1) Association par mots-clés dans le libellé (prioritaire).
     for (const mode of ['normal', 'wide'] as LensMode[]) {
       const hints = LENS_LABEL_HINTS[mode];
-      const match = cams.find(c => hints.some(h => c.label.toLowerCase().includes(h)));
+      const match = cams.find(c => !taken.has(c.deviceId) && hints.some(h => c.label.toLowerCase().includes(h)));
       if (match) {
         this.deviceIds.set(mode, match.deviceId);
+        taken.add(match.deviceId);
         console.log(`[CameraService] ${mode} → "${match.label}" (par libellé)`);
       }
     }
 
-    // 2) Fallback par ordre d'énumération : cam0 = wide, cam1 = 64MP.
-    if (!this.deviceIds.has('normal') && cams[1]) {
-      this.deviceIds.set('normal', cams[1].deviceId);
-      console.log(`[CameraService] normal → "${cams[1].label || 'index 1'}" (fallback ordre)`);
-    }
-    if (!this.deviceIds.has('wide') && cams[0]) {
-      this.deviceIds.set('wide', cams[0].deviceId);
-      console.log(`[CameraService] wide → "${cams[0].label || 'index 0'}" (fallback ordre)`);
+    // 2) Fallback par ordre d'énumération : cam0 = wide, cam1 = 64MP. On
+    //    n'attribue qu'un device encore libre (pas déjà pris par un autre objectif).
+    const fallbackOrder: [LensMode, number][] = [['wide', 0], ['normal', 1]];
+    for (const [mode, idx] of fallbackOrder) {
+      const cam = cams[idx];
+      if (!this.deviceIds.has(mode) && cam && !taken.has(cam.deviceId)) {
+        this.deviceIds.set(mode, cam.deviceId);
+        taken.add(cam.deviceId);
+        console.log(`[CameraService] ${mode} → "${cam.label || 'index ' + idx}" (fallback ordre)`);
+      }
     }
 
+    const available = (['normal', 'wide'] as LensMode[]).filter(m => this.deviceIds.has(m));
+    this.availableLenses.set(available);
+    console.log('[CameraService] objectifs disponibles :', available);
+
     this.devicesResolved = true;
+  }
+
+  /** Vrai si l'objectif est associé à une caméra physique détectée. */
+  isLensAvailable(lens: LensMode): boolean {
+    return this.availableLenses().includes(lens);
   }
 
   async stop(): Promise<void> {
