@@ -29,7 +29,6 @@ export interface ThemeTokens {
   shutterCore: string;
   shadow: string;
   glass: string;
-  glassBlur: string;
   labelTransform: string;
   labelTracking: string;
   labelWeight: number;
@@ -60,8 +59,8 @@ const THEMES: Record<ThemeName, ThemeTokens> = {
     shutterCore: '#d4a574',
     labelTransform: 'uppercase', labelTracking: '0.14em', labelWeight: 500,
     shadow:    '0 12px 40px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06) inset',
-    glass:     'rgba(20,20,22,0.55)',
-    glassBlur: 'blur(28px) saturate(160%)',
+    // Fond plus opaque en remplacement du flou (backdrop-filter retiré : coût GPU sur le Pi).
+    glass:     'rgba(20,20,22,0.86)',
   },
 };
 
@@ -99,7 +98,6 @@ export class ThemeService {
     r.style.setProperty('--pb-shutter-core',  t.shutterCore);
     r.style.setProperty('--pb-shadow',        t.shadow);
     r.style.setProperty('--pb-glass',         t.glass);
-    r.style.setProperty('--pb-glass-blur',    t.glassBlur);
     r.style.setProperty('--pb-font-display',  t.fontDisplay);
     r.style.setProperty('--pb-font-ui',       t.fontUI);
     r.style.setProperty('--pb-font-mono',     t.fontMono);

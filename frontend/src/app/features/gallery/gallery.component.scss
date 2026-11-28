@@ -3,9 +3,7 @@
   position: absolute;
   top: 0; right: 0; bottom: 0;
   width: 460px;
-  background: var(--pb-glass);
-  backdrop-filter: var(--pb-glass-blur);
-  -webkit-backdrop-filter: var(--pb-glass-blur);
+  background: rgba(16,16,18,0.95); /* quasi opaque : plus de flou d'arrière-plan */
   border-left: 1px solid var(--pb-border);
   transform: translateX(100%);
   transition: transform 0.3s cubic-bezier(.3,.7,.4,1);

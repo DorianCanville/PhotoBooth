@@ -35,8 +35,7 @@ import { DecorationService } from '../../core/services/decoration.service';
 :host { position: absolute; inset: 0; z-index: 50; }
 .pin-backdrop {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(20px);
+  background: rgba(0,0,0,0.88);
   display: flex; align-items: center; justify-content: center;
 }
 .pin-card {

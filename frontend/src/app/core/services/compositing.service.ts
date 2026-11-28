@@ -27,6 +27,16 @@ export const PHOTO_H = 1800;
 // Plafond de largeur de sortie : limite la taille fichier / le temps canvas
 // même quand la source still dépasse (capteur 64MP, etc.).
 export const PHOTO_MAX_W = 4000;
+// Miniature galerie : 4:3, ~480 px de large (grille 460 px de large côté UI).
+export const THUMB_W = 480;
+export const THUMB_H = 360;
+
+/** Résultat d'une prise : version décorée, version brute, miniature de la décorée. */
+export interface ComposedPhoto {
+  deco: Blob;
+  raw: Blob;
+  thumb: Blob;
+}
 
 const TEXT_FONTS: { label: string; value: string; weight: number }[] = [
   { label: 'Élégant (serif)', value: "Georgia, 'Times New Roman', serif", weight: 600 },
@@ -39,11 +49,18 @@ const TEXT_FONTS: { label: string; value: string; weight: number }[] = [
 @Injectable({ providedIn: 'root' })
 export class CompositingService {
   private imageCache = new Map<string, HTMLImageElement>();
+  // Chargements `cacheImage` déjà lancés (ou échoués), par id. Évite de relancer
+  // un décodage identique à chaque détection de changement tant que l'image charge
+  // (ou si elle est invalide) — `getStickerUrl()` du calque est appelé depuis le template.
+  private loads = new Map<string, { src: string; promise: Promise<HTMLImageElement> }>();
 
   async loadImage(url: string): Promise<HTMLImageElement> {
     if (this.imageCache.has(url)) return this.imageCache.get(url)!;
     return new Promise((resolve, reject) => {
       const img = new Image();
+      // Ceinture et bretelles : une image servie par une autre origine sans CORS
+      // « tacherait » (taint) le canvas et ferait échouer toBlob/toDataURL.
+      img.crossOrigin = 'anonymous';
       img.onload = () => { this.imageCache.set(url, img); resolve(img); };
       img.onerror = reject;
       img.src = url;
@@ -51,25 +68,28 @@ export class CompositingService {
   }
 
   cacheImage(id: string, dataUrl: string): Promise<HTMLImageElement> {
-    return new Promise(resolve => {
+    const known = this.loads.get(id);
+    if (known && known.src === dataUrl) return known.promise;
+    const promise = new Promise<HTMLImageElement>(resolve => {
       const img = new Image();
       img.onload = () => { this.imageCache.set(id, img); resolve(img); };
       img.onerror = () => resolve(new Image());
       img.src = dataUrl;
     });
+    this.loads.set(id, { src: dataUrl, promise });
+    return promise;
   }
 
   getCached(id: string): HTMLImageElement | undefined {
     return this.imageCache.get(id);
   }
 
-  async composePhoto(
+  /** Rendu de la base (recadrage « cover » 4:3 de la source) dans un canvas neuf. */
+  private renderBase(
     source: HTMLCanvasElement | HTMLImageElement,
-    decos: Decoration[],
-    withDeco: boolean,
     W?: number,
     H?: number,
-  ): Promise<string> {
+  ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; outW: number; outH: number } {
     // Format de sortie 4:3 (impression). On garde ce ratio mais on adapte la
     // résolution à la source : pas d'agrandissement d'une petite source, et on
     // exploite la pleine résolution d'une capture still (moins de grain).
@@ -79,7 +99,9 @@ export class CompositingService {
     const srcAspect = srcW / srcH;
 
     // Recadrage « cover » : on remplit la sortie en préservant les proportions
-    // de la source (pas d'étirement), en rognant les bords qui dépassent.
+    // de la source (pas d'étirement), en rognant les bords qui dépassent. Pour une
+    // source 16:9 c'est exactement le centre 4:3 que montre le cadre d'aperçu
+    // de la capture (object-fit: cover dans un cadre 4:3) — WYSIWYG, spéc §1.1.
     let cropW = srcW, cropH = srcH, cropX = 0, cropY = 0;
     if (srcAspect > dstAspect) {
       cropW = srcH * dstAspect;
@@ -99,16 +121,61 @@ export class CompositingService {
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-
     ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+    return { canvas, ctx, outW, outH };
+  }
 
+  /** Encodage JPEG asynchrone (hors thread principal), contrairement à toDataURL. */
+  private toJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(
+        b => (b ? resolve(b) : reject(new Error('Encodage JPEG impossible'))),
+        'image/jpeg',
+        quality,
+      );
+    });
+  }
+
+  /** Une seule version (décorée ou brute) en Blob JPEG q=0.95. */
+  async composePhoto(
+    source: HTMLCanvasElement | HTMLImageElement,
+    decos: Decoration[],
+    withDeco: boolean,
+    W?: number,
+    H?: number,
+  ): Promise<Blob> {
+    const { canvas, ctx, outW, outH } = this.renderBase(source, W, H);
     if (withDeco) {
-      for (const d of decos) {
-        this.drawDecoration(ctx, d, outW, outH);
-      }
+      for (const d of decos) this.drawDecoration(ctx, d, outW, outH);
     }
+    return this.toJpegBlob(canvas, 0.95);
+  }
 
-    return canvas.toDataURL('image/jpeg', 0.95);
+  /**
+   * Version brute + décorée + miniature en UN seul rendu de base.
+   * `toBlob` fige le contenu du canvas à l'appel : on lance donc l'encodage du
+   * brut, PUIS on dessine les décorations sur le même canvas pour la version
+   * décorée, puis on réduit celle-ci pour la miniature.
+   */
+  async composeBundle(
+    source: HTMLCanvasElement | HTMLImageElement,
+    decos: Decoration[],
+  ): Promise<ComposedPhoto> {
+    const { canvas, ctx, outW, outH } = this.renderBase(source);
+    const rawP = this.toJpegBlob(canvas, 0.95);
+    for (const d of decos) this.drawDecoration(ctx, d, outW, outH);
+    const decoP = this.toJpegBlob(canvas, 0.95);
+
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = THUMB_W; thumbCanvas.height = THUMB_H;
+    const tctx = thumbCanvas.getContext('2d')!;
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(canvas, 0, 0, outW, outH, 0, 0, THUMB_W, THUMB_H);
+    const thumbP = this.toJpegBlob(thumbCanvas, 0.8);
+
+    const [raw, deco, thumb] = await Promise.all([rawP, decoP, thumbP]);
+    return { deco, raw, thumb };
   }
 
   private drawDecoration(ctx: CanvasRenderingContext2D, deco: Decoration, W: number, H: number): void {

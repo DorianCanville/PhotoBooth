@@ -46,11 +46,8 @@ export class PhotoEditorComponent implements OnInit {
     this.saving.set(true);
     try {
       const allDecos = this.decoService.getAllDecos(true);
-      const [dataUrl, dataUrlRaw] = await Promise.all([
-        this.compositing.composePhoto(this.baseImage, allDecos, true),
-        this.compositing.composePhoto(this.baseImage, [], false),
-      ]);
-      await this.storage.savePhoto(dataUrl, dataUrlRaw);
+      const bundle = await this.compositing.composeBundle(this.baseImage, allDecos);
+      await this.storage.savePhoto(bundle);
       this.saved.emit();
       this.close.emit();
     } finally {

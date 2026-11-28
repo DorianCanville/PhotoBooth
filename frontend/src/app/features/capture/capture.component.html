@@ -3,16 +3,28 @@
   <!-- ── Fond gradient ── -->
   <div class="bg-grad"></div>
 
-  <!-- ── Video — always in DOM ── -->
-  <video
-    #videoEl
-    autoplay
-    playsinline
-    muted
-    class="camera-feed"
-    [style.transform]="'scaleX(-1) rotate(' + camera.rotationDeg() + 'deg)'"
-    [style.opacity]="camera.ready() ? 1 : 0"
-  ></video>
+  <!-- ── Cadre 4:3 (WYSIWYG, spéc §1.1) ──
+       Vidéo + calque de décos partagent EXACTEMENT le même rectangle 4:3, centré
+       (bandes noires autour). Les décos en % et leur taille (basée sur la largeur
+       du calque) tombent ainsi au même endroit/à la même échelle sur la photo
+       finale, que composePhoto recadre en 4:3 « cover ». -->
+  <div class="stage-frame">
+    <!-- Video — always in DOM -->
+    <video
+      #videoEl
+      autoplay
+      playsinline
+      muted
+      class="camera-feed"
+      [style.transform]="'scaleX(-1) rotate(' + camera.rotationDeg() + 'deg)'"
+      [style.opacity]="camera.ready() ? 1 : 0"
+    ></video>
+
+    <!-- Decoration layer -->
+    @if (phase() === 'preview') {
+      <app-decoration-layer></app-decoration-layer>
+    }
+  </div>
 
   @if (!camera.ready() && !camera.error()) {
     <div class="camera-state">
@@ -28,9 +40,9 @@
     </div>
   }
 
-  <!-- ── Decoration layer ── -->
-  @if (phase() === 'preview') {
-    <app-decoration-layer></app-decoration-layer>
+  <!-- ── Avertissement (erreur d'impression / sauvegarde…) ── -->
+  @if (notice(); as msg) {
+    <div class="notice-toast" role="alert" (click)="notice.set(null)">{{ msg }}</div>
   }
 
   <!-- ── Flash ── -->
@@ -126,7 +138,7 @@
           <span class="pb-label">Objectif</span>
           <div class="pb-chip-group">
             @for (l of lensModes; track l) {
-              <button class="pb-chip" [class.active]="lens() === l" (click)="changeLens(l)">
+              <button class="pb-chip" [class.active]="lens() === l" [disabled]="camera.busy()" (click)="changeLens(l)">
                 {{ l === 'normal' ? 'Classique' : 'Grand angle' }}
               </button>
             }
@@ -244,18 +256,26 @@
         <div class="review-photos">
           @for (p of capturedPhotos(); track $index) {
             <div class="review-photo-wrap">
-              <img [src]="p.dataUrl" class="review-thumb" />
+              <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
             </div>
           }
         </div>
 
         <div class="review-actions">
-          <button class="pb-btn danger" (click)="retakeAll()">Refaire</button>
-          <button class="pb-btn" (click)="keep()">Garder</button>
-          <button class="pb-btn primary" (click)="keep()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg> Garder &amp; imprimer</button>
+          <button class="pb-btn danger" [disabled]="saving()" (click)="retakeAll()">Refaire</button>
+          <button class="pb-btn" [disabled]="saving()" (click)="keep(false)">
+            {{ savingMode() === 'keep' ? savingLabel() : 'Garder' }}
+          </button>
+          <button class="pb-btn primary" [disabled]="saving()" (click)="keep(true)">
+            @if (savingMode() === 'print') {
+              {{ savingLabel() }}
+            } @else {
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg> Garder &amp; imprimer
+            }
+          </button>
         </div>
 
-        <button class="review-cancel" (click)="retakeAll()">Annuler la prise</button>
+        <button class="review-cancel" [disabled]="saving()" (click)="retakeAll()">Annuler la prise</button>
       </div>
     </div>
   }

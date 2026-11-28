@@ -62,6 +62,11 @@ export class GalleryComponent implements OnChanges {
   }
 
   photoFileUrl(p: Photo): string { return this.storage.getPhotoUrl(p.filename); }
+  /** Source de la grille : miniature si dispo (onglet décoré), sinon fichier plein. */
+  gridUrl(p: Photo): string {
+    if (this.viewTab() === 'raw') return this.photoRawUrl(p) ?? this.photoFileUrl(p);
+    return p.filenameThumb ? this.storage.getPhotoUrl(p.filenameThumb) : this.photoFileUrl(p);
+  }
   photoRawUrl(p: Photo): string | null {
     return p.filenameRaw ? this.storage.getPhotoUrl(p.filenameRaw) : null;
   }

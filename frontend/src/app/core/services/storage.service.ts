@@ -1,21 +1,24 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import type { ComposedPhoto } from './compositing.service';
 
 export interface Photo {
   id: string;
   filename: string;
   filenameRaw?: string;
+  /** Miniature 4:3 ~480 px de la version décorée (absente sur les anciennes photos). */
+  filenameThumb?: string;
   createdAt: string;
   printed: boolean;
-  // client-side only (dataUrls from session, before persisted)
-  dataUrl?: string;
-  dataUrlRaw?: string;
 }
 
 @Injectable({ providedIn: 'root' })
 export class StorageService {
-  private readonly apiBase = 'http://localhost:3000/api';
+  // Chemin RELATIF : en prod le backend sert aussi le front (même origine) ; en dev
+  // `ng serve` proxifie /api vers :3000 (proxy.conf.json). Évite les images
+  // cross-origin qui « tachent » le canvas et font échouer la ré-édition.
+  private readonly apiBase = '/api';
 
   constructor(private http: HttpClient) {}
 
@@ -23,10 +26,13 @@ export class StorageService {
     return firstValueFrom(this.http.get<Photo[]>(`${this.apiBase}/photos`));
   }
 
-  async savePhoto(dataUrl: string, dataUrlRaw: string | undefined): Promise<Photo> {
-    return firstValueFrom(
-      this.http.post<Photo>(`${this.apiBase}/photos`, { dataUrl, dataUrlRaw })
-    );
+  /** Envoi multipart (Blob JPEG bruts, sans base64) : parts `deco`, `raw`, `thumb`. */
+  async savePhoto(photo: ComposedPhoto): Promise<Photo> {
+    const form = new FormData();
+    form.append('deco', photo.deco, 'deco.jpg');
+    form.append('raw', photo.raw, 'raw.jpg');
+    form.append('thumb', photo.thumb, 'thumb.jpg');
+    return firstValueFrom(this.http.post<Photo>(`${this.apiBase}/photos`, form));
   }
 
   async deletePhoto(id: string): Promise<void> {

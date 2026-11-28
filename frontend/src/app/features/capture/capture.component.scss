@@ -3,6 +3,21 @@
   inset: 0;
   overflow: hidden;
   font-family: var(--pb-font-ui);
+  /* Conteneur de taille : permet de dimensionner .stage-frame en unités cqw/cqh
+     (plus grand 4:3 qui tient dans l'écran, sans dépendre de vh). */
+  container-type: size;
+}
+
+/* ── Cadre 4:3 WYSIWYG : vidéo + calque de décos dedans (bandes noires autour) ── */
+.stage-frame {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100cqw, 133.3333cqh);
+  height: min(100cqh, 75cqw);
+  aspect-ratio: 4 / 3;
+  background: #000;
+  pointer-events: none; /* seuls les stickers (calque) captent les gestes */
 }
 
 .bg-grad {
@@ -60,9 +75,10 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  /* Flux affiché tel quel : on voit le cadre complet du capteur, quitte à
-     avoir des bordures noires (letterbox) plutôt que de rogner. */
-  object-fit: contain;
+  /* Dans le cadre 4:3 : « cover » = centre 4:3 du flux. Pour une source 16:9
+     (grand-angle) c'est exactement le recadrage de composePhoto ; pour une
+     source 4:3 (64MP) c'est identique à « contain ». WYSIWYG, spéc §1.1. */
+  object-fit: cover;
   transform-origin: center;
   transition: opacity 0.4s, transform 0.4s;
   z-index: 1;
@@ -246,8 +262,6 @@
   border-radius: 50%;
   border: 4px solid var(--pb-shutter-ring);
   background: var(--pb-glass);
-  backdrop-filter: var(--pb-glass-blur);
-  -webkit-backdrop-filter: var(--pb-glass-blur);
   padding: 0;
   cursor: pointer;
   display: flex;
@@ -339,9 +353,9 @@
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: rgba(0,0,0,0.75);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  /* Pas de backdrop-filter (flou) : trop coûteux en GPU sur le Pi, on
+     compense par un fond plus opaque. */
+  background: rgba(0,0,0,0.88);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -416,4 +430,23 @@
   text-decoration: underline;
   cursor: pointer;
   padding: 8px;
+}
+
+/* ── Avertissement (erreur impression / sauvegarde) ── */
+.notice-toast {
+  position: absolute;
+  left: 50%;
+  top: 28px;
+  transform: translateX(-50%);
+  max-width: min(720px, calc(100% - 60px));
+  padding: 14px 24px;
+  border-radius: var(--pb-r-md);
+  background: rgba(40, 18, 18, 0.96);
+  border: 1px solid var(--pb-danger);
+  color: var(--pb-text);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+  z-index: 60;
+  cursor: pointer;
 }

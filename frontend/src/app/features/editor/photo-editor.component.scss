@@ -35,13 +35,20 @@
   justify-content: center;
   overflow: hidden;
   padding: 32px;
+  /* Conteneur de taille : le cadre ci-dessous est dimensionné en cqw/cqh
+     (contenu de la zone, padding exclu) → rectangle 4:3 exact, sans dépendre
+     de la taille intrinsèque de l'image. */
+  container-type: size;
 }
 
+/* Cadre 4:3 = EXACTEMENT l'image affichée ; le calque de décos (inset:0) le
+   remplit, donc coordonnées % et échelle correspondent à la photo exportée. */
 .editor-canvas-wrap {
   position: relative;
-  max-width: 100%;
-  max-height: 100%;
+  width: min(100cqw, 133.3333cqh);
+  height: min(100cqh, 75cqw);
   aspect-ratio: 4/3;
+  flex-shrink: 0;
 }
 
 .editor-base-img {

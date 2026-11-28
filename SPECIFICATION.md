@@ -89,7 +89,7 @@ Ces règles ne doivent pas être violées sans décision explicite :
 |---|---|---|
 | Dossier photos | unique, **configurable depuis l'admin**, source de vérité partagée par tout le backend | ⚠️ divergent + codé en dur (voir §10) |
 | Nommage | `<uuid>.jpg` (deco) + `<uuid>_raw.jpg` (brut) | ✅ |
-| Métadonnées | `metadata.json` : id, filename, filenameRaw, createdAt, printed | ✅ |
+| Métadonnées | `metadata.json` : id, filename, filenameRaw, filenameThumb (optionnel, miniature galerie), createdAt, printed | ✅ |
 | Sortie | 4:3, largeur bornée à [2400, 4000] px | ✅ |
 | **Rétention** | Pas de limite auto. **Purge manuelle en admin** : « tout effacer » et/ou « effacer avant une date ». | 🔧 à implémenter |
 
@@ -140,7 +140,7 @@ Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
 7. **Thèmes** : ne garder que `studio`, retirer Festif/Minimal et le sélecteur.
 8. **Dossier de stockage configurable** en admin (au lieu du chemin en dur).
 9. **Purge admin** des photos (tout / avant date).
-10. **Minuteurs** : retirer 15 s (garder 3/5/10).
+10. ✅ **Minuteurs** : 15 s retiré (3/5/10) — fait le 2026-11-28.
 11. **Forcer le changement de PIN** à la première configuration.
 12. **Aucun test automatisé** (dette transverse).
 

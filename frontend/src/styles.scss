@@ -25,8 +25,9 @@ button:focus, button:focus-visible { outline: none; }
   --pb-shutter-ring: rgba(212,165,116,0.4);
   --pb-shutter-core: #d4a574;
   --pb-shadow: 0 12px 40px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06) inset;
-  --pb-glass: rgba(20,20,22,0.55);
-  --pb-glass-blur: blur(28px) saturate(160%);
+  /* Pas de backdrop-filter (flou) : trop coûteux en GPU sur le Pi 5 au-dessus du
+     flux vidéo. On le remplace par un fond nettement plus opaque. */
+  --pb-glass: rgba(20,20,22,0.86);
   --pb-font-display: 'Inter Tight', system-ui, sans-serif;
   --pb-font-ui: 'Inter Tight', system-ui, sans-serif;
   --pb-font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -69,8 +70,6 @@ html, body {
 /* ── Glass card ── */
 .pb-glass {
   background: var(--pb-glass);
-  backdrop-filter: var(--pb-glass-blur);
-  -webkit-backdrop-filter: var(--pb-glass-blur);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-r-lg);
   box-shadow: var(--pb-shadow);
@@ -86,8 +85,6 @@ html, body {
   border-radius: var(--pb-r-pill);
   border: 1px solid var(--pb-border);
   background: var(--pb-glass);
-  backdrop-filter: var(--pb-glass-blur);
-  -webkit-backdrop-filter: var(--pb-glass-blur);
   color: var(--pb-text);
   font-family: var(--pb-font-ui);
   font-size: 15px;
@@ -211,19 +208,15 @@ html, body {
 .pb-modal-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0,0,0,0.75);
+  background: rgba(0,0,0,0.88);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 .pb-modal {
   background: var(--pb-glass);
-  backdrop-filter: var(--pb-glass-blur);
-  -webkit-backdrop-filter: var(--pb-glass-blur);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-r-lg);
   box-shadow: var(--pb-shadow);

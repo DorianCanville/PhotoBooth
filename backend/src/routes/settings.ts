@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
-import * as fs from 'fs';
 import * as path from 'path';
+import { readJson, writeJsonAtomic } from '../jsonStore';
 
 const router = Router();
 const SETTINGS_FILE = path.join(__dirname, '../../settings.json');
@@ -19,12 +19,12 @@ const DEFAULTS = {
 };
 
 function readSettings() {
-  try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8')) }; }
-  catch { return { ...DEFAULTS }; }
+  // Fichier absent → défauts ; fichier corrompu → copie `.corrupt-<date>` puis défauts.
+  return { ...DEFAULTS, ...readJson<Record<string, unknown>>(SETTINGS_FILE, {}) };
 }
 
 function writeSettings(data: unknown) {
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(data, null, 2));
+  writeJsonAtomic(SETTINGS_FILE, data);
 }
 
 router.get('/', (_req: Request, res: Response) => {

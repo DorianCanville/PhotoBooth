@@ -141,6 +141,7 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
   }
 
   ngOnDestroy(): void {
+    this.stopActiveDrag?.();
     this.resizeObs?.disconnect();
   }
 
@@ -152,6 +153,8 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
     return 60 * (deco.scale ?? 1) * (this.stageWidth() / 1920);
   }
 
+  // Appelé depuis le template : cacheImage() est idempotent (un seul chargement
+  // par id/source), donc pas de décodages répétés pendant que l'image charge.
   getStickerUrl(deco: Decoration): string | null {
     const key = deco.sourceId ?? deco.stickerId ?? deco.id;
     const cached = this.compositing.getCached(key);
@@ -196,6 +199,54 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
     }
   }
 
+  // ── Suivi de geste commun (déplacer / pivoter / redimensionner) ───────────────
+  // - pointermove coalescé via requestAnimationFrame : UNE mise à jour de signal
+  //   par frame (le tactile émet souvent bien plus d'événements que d'images) ;
+  // - nettoyage sur pointerup ET pointercancel (geste volé par le navigateur,
+  //   perte de focus…) sinon les écouteurs `window` restent accrochés ;
+  // - seul le pointeur qui a commencé le geste est suivi (multi-touch).
+  private stopActiveDrag?: () => void;
+
+  private trackDrag(
+    e: PointerEvent,
+    item: LayerItem,
+    compute: (ev: PointerEvent) => Partial<Decoration>,
+  ): void {
+    this.stopActiveDrag?.(); // sécurité : un seul geste à la fois
+    const pointerId = e.pointerId;
+    let latest: PointerEvent | null = null;
+    let raf = 0;
+
+    const flush = () => {
+      raf = 0;
+      if (latest) {
+        const ev = latest;
+        latest = null;
+        this.applyPatch(item, compute(ev));
+      }
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      latest = ev;
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
+    const end = (ev?: PointerEvent) => {
+      if (ev && ev.pointerId !== pointerId) return;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      flush(); // applique la toute dernière position avant de valider
+      this.commit(item);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      this.stopActiveDrag = undefined;
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    this.stopActiveDrag = () => end();
+  }
+
   // ── Drag move ───────────────────────────────────────────────────────────────
   onDecoDown(e: PointerEvent, item: LayerItem): void {
     e.stopPropagation();
@@ -212,21 +263,10 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
     const startX = e.clientX, startY = e.clientY;
     const startPosX = item.deco.x, startPosY = item.deco.y;
 
-    const onMove = (ev: PointerEvent) => {
-      const dx = ((ev.clientX - startX) / rect.width) * 100;
-      const dy = ((ev.clientY - startY) / rect.height) * 100;
-      this.applyPatch(item, {
-        x: Math.max(0, Math.min(100, startPosX + dx)),
-        y: Math.max(0, Math.min(100, startPosY + dy)),
-      });
-    };
-    const onUp = () => {
-      this.commit(item);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    this.trackDrag(e, item, ev => ({
+      x: Math.max(0, Math.min(100, startPosX + ((ev.clientX - startX) / rect.width) * 100)),
+      y: Math.max(0, Math.min(100, startPosY + ((ev.clientY - startY) / rect.height) * 100)),
+    }));
   }
 
   // ── Rotate ────────────────────────────────────────────────────────────────
@@ -240,17 +280,10 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
     const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
     const startRot = item.deco.rotate;
 
-    const onMove = (ev: PointerEvent) => {
+    this.trackDrag(e, item, ev => {
       const a = Math.atan2(ev.clientY - cy, ev.clientX - cx) * (180 / Math.PI);
-      this.applyPatch(item, { rotate: startRot + (a - startAngle) });
-    };
-    const onUp = () => {
-      this.commit(item);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+      return { rotate: startRot + (a - startAngle) };
+    });
   }
 
   // ── Scale (horizontal drag, matches mockup) ───────────────────────────────
@@ -260,16 +293,8 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
     const startX = e.clientX;
     const startScale = item.deco.scale;
 
-    const onMove = (ev: PointerEvent) => {
-      const scale = startScale + (ev.clientX - startX) / 150;
-      this.applyPatch(item, { scale: Math.max(0.15, Math.min(8, scale)) });
-    };
-    const onUp = () => {
-      this.commit(item);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    this.trackDrag(e, item, ev => ({
+      scale: Math.max(0.15, Math.min(8, startScale + (ev.clientX - startX) / 150)),
+    }));
   }
 }

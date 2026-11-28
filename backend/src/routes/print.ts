@@ -2,16 +2,10 @@ import { Router, Request, Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
 import { exec } from 'child_process';
-import { PHOTOS_DIR, META_FILE, PRINTER_NAME } from '../config';
+import { PHOTOS_DIR, PRINTER_NAME } from '../config';
+import { readMeta, writeMeta } from '../jsonStore';
 
 const router = Router();
-
-function readMeta() {
-  try { return JSON.parse(fs.readFileSync(META_FILE, 'utf-8')); } catch { return []; }
-}
-function writeMeta(meta: unknown[]) {
-  fs.writeFileSync(META_FILE, JSON.stringify(meta, null, 2));
-}
 
 // POST /api/print  { photoId, variant? }  variant: 'deco' (défaut) | 'raw'
 router.post('/', (req: Request, res: Response) => {
@@ -19,7 +13,7 @@ router.post('/', (req: Request, res: Response) => {
   if (!photoId) { res.status(400).json({ error: 'photoId required' }); return; }
 
   const meta = readMeta();
-  const photo = meta.find((p: { id: string }) => p.id === photoId);
+  const photo = meta.find(p => p.id === photoId);
   if (!photo) { res.status(404).json({ error: 'Photo not found' }); return; }
 
   // Choix de la version à imprimer : décorée (défaut) ou brute. On retombe sur
@@ -35,8 +29,11 @@ router.post('/', (req: Request, res: Response) => {
       res.status(500).json({ error: 'Print failed', detail: stderr });
       return;
     }
-    photo.printed = true;
-    writeMeta(meta);
+    // Relecture : les métadonnées ont pu changer pendant l'exécution de `lp`
+    // (nouvelle photo sauvegardée, suppression) — on ne réécrit pas une copie périmée.
+    const fresh = readMeta();
+    const target = fresh.find(p => p.id === photoId);
+    if (target) { target.printed = true; writeMeta(fresh); }
     res.json({ ok: true, jobInfo: stdout.trim() });
   });
 });

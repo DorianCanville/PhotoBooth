@@ -1,12 +1,12 @@
 import {
   Component, AfterViewInit, OnDestroy,
-  ViewChild, ElementRef, signal, computed, inject, output, input
+  ViewChild, ElementRef, signal, inject, output, input
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CameraService, LensMode } from '../../core/services/camera.service';
 import { AudioService } from '../../core/services/audio.service';
-import { CompositingService } from '../../core/services/compositing.service';
-import { StorageService } from '../../core/services/storage.service';
+import { CompositingService, ComposedPhoto } from '../../core/services/compositing.service';
+import { StorageService, Photo } from '../../core/services/storage.service';
 import { DecorationService, OfficialDeco, CustomSticker } from '../../core/services/decoration.service';
 import { DecorationLayerComponent } from './decoration-layer.component';
 import { DecorationPickerComponent } from './decoration-picker.component';
@@ -15,7 +15,16 @@ import { OfficialEditorComponent } from './official-editor.component';
 
 export type CaptureMode = 'single' | 'burst';
 
-const TIMER_PRESETS = [3, 5, 10, 15];
+/** Une prise en attente de décision (revue). */
+interface CapturedItem {
+  bundle: ComposedPhoto;
+  /** URL objet de la version décorée, affichée en revue (révoquée à la sortie). */
+  previewUrl: string;
+  /** Renseigné dès que la photo est sauvegardée (évite un double enregistrement au 2e essai). */
+  saved?: Photo;
+}
+
+const TIMER_PRESETS = [3, 5, 10];
 const BURST_COUNT = 4;
 const BURST_INTERVAL_MS = 2000;
 const LENS_ZOOM: Record<LensMode, number> = { normal: 1, wide: 1 };
@@ -65,14 +74,17 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   pinPurpose = signal<'unlock' | 'official'>('unlock');
   officialEditorOpen = signal(false);
 
-  capturedPhotos = signal<{ baseCanvas: HTMLCanvasElement; dataUrl: string; dataUrlRaw: string }[]>([]);
+  capturedPhotos = signal<CapturedItem[]>([]);
 
-  readonly reviewPreviewUrl = computed(() => {
-    const photos = this.capturedPhotos();
-    if (!photos.length) return null;
-    // Just show the dataUrl for now (re-bake would need async)
-    return photos[0]?.dataUrl ?? null;
-  });
+  /** Garde de l'écran de revue : sauvegarde/impression en cours (anti double-tap). */
+  saving = signal(false);
+  /** Quel bouton a déclenché la sauvegarde (pour n'animer que celui-là). */
+  savingMode = signal<'keep' | 'print' | null>(null);
+  /** Libellé de l'étape en cours sur le bouton (« Enregistrement… » / « Impression… »). */
+  savingLabel = signal('');
+  /** Message d'avertissement affiché après retour à l'aperçu ou en revue (erreur d'impression, etc.). */
+  notice = signal<string | null>(null);
+  private noticeTimer?: ReturnType<typeof setTimeout>;
 
   async ngAfterViewInit(): Promise<void> {
     // Applique la rotation par objectif définie en admin avant d'ouvrir le flux.
@@ -86,11 +98,34 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.camera.stop();
+    this.revokeCaptured(this.capturedPhotos());
+    clearTimeout(this.noticeTimer);
   }
 
   changeLens(l: LensMode): void {
+    // Ignoré si c'est déjà l'objectif actif ou si une (ré)ouverture de flux est
+    // en cours : on évite les stop/start empilés qui bloquent libcamera.
+    if (l === this.lens() || this.camera.busy()) return;
     this.lens.set(l);
     this.camera.start(this.videoElRef.nativeElement, l);
+  }
+
+  private showNotice(msg: string, ms = 7000): void {
+    this.notice.set(msg);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.notice.set(null), ms);
+  }
+
+  // ── Gestion des prises (URL objet à révoquer pour ne pas fuiter la mémoire) ──
+  private revokeCaptured(items: CapturedItem[]): void {
+    for (const it of items) URL.revokeObjectURL(it.previewUrl);
+  }
+  private setCaptured(items: CapturedItem[]): void {
+    this.revokeCaptured(this.capturedPhotos());
+    this.capturedPhotos.set(items);
+  }
+  private makeItem(bundle: ComposedPhoto): CapturedItem {
+    return { bundle, previewUrl: URL.createObjectURL(bundle.deco) };
   }
 
   async triggerCapture(): Promise<void> {
@@ -113,12 +148,26 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     this.countdownN.set(0);
     this.phase.set('capturing');
 
-    if (this.captureMode() === 'single') {
-      await this.captureSingle();
-    } else {
-      await this.captureBurst();
+    try {
+      if (this.captureMode() === 'single') {
+        await this.captureSingle();
+      } else {
+        await this.captureBurst();
+      }
+    } catch (e) {
+      // Encodage/compositing en échec : on ne reste pas bloqué en « capturing ».
+      console.error('[Capture] échec de la prise :', e);
+      this.burstIdx.set(0);
+      this.phase.set('preview');
+      this.showNotice('La prise a échoué, réessaie.');
+      return;
     }
 
+    // Aucune image (flux indisponible) : retour à l'aperçu plutôt qu'une revue vide.
+    if (this.capturedPhotos().length === 0) {
+      this.phase.set('preview');
+      return;
+    }
     this.phase.set('review');
   }
 
@@ -130,15 +179,12 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     this.doFlash();
     await new Promise(r => setTimeout(r, 100));
     const allDecos = this.decoService.getAllDecos(true);
-    const [dataUrl, dataUrlRaw] = await Promise.all([
-      this.compositing.composePhoto(frame, allDecos, true),
-      this.compositing.composePhoto(frame, [], false),
-    ]);
-    this.capturedPhotos.set([{ baseCanvas: frame, dataUrl, dataUrlRaw }]);
+    const bundle = await this.compositing.composeBundle(frame, allDecos);
+    this.setCaptured([this.makeItem(bundle)]);
   }
 
   private async captureBurst(): Promise<void> {
-    const photos: { baseCanvas: HTMLCanvasElement; dataUrl: string; dataUrlRaw: string }[] = [];
+    const photos: CapturedItem[] = [];
     const allDecos = this.decoService.getAllDecos(true);
 
     for (let i = 0; i < BURST_COUNT; i++) {
@@ -155,14 +201,15 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
       if (!frame) continue;
       this.doFlash();
       await new Promise(r => setTimeout(r, 120));
-      const [dataUrl, dataUrlRaw] = await Promise.all([
-        this.compositing.composePhoto(frame, allDecos, true),
-        this.compositing.composePhoto(frame, [], false),
-      ]);
-      photos.push({ baseCanvas: frame, dataUrl, dataUrlRaw });
+      try {
+        const bundle = await this.compositing.composeBundle(frame, allDecos);
+        photos.push(this.makeItem(bundle));
+      } catch (e) {
+        console.error('[Capture] rafale : image ignorée', e);
+      }
       await new Promise(r => setTimeout(r, 300));
     }
-    this.capturedPhotos.set(photos);
+    this.setCaptured(photos);
     this.burstIdx.set(0);
   }
 
@@ -172,23 +219,74 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     setTimeout(() => this.showFlash.set(false), 200);
   }
 
-  async keep(): Promise<void> {
-    const saved = this.capturedPhotos().length;
-    for (const p of this.capturedPhotos()) {
-      await this.storage.savePhoto(p.dataUrl, p.dataUrlRaw);
+  /**
+   * « Garder » (print=false) ou « Garder & imprimer » (print=true).
+   * 1) sauvegarde chaque prise (idempotent : une prise déjà sauvegardée n'est pas
+   *    renvoyée si on réessaie après un échec partiel) ;
+   * 2) si demandé, imprime la version DÉCORÉE de chaque photo sauvegardée.
+   * Une erreur d'impression ne fait jamais perdre la photo : elle est déjà
+   * enregistrée, on revient à l'aperçu avec un message.
+   */
+  async keep(print = false): Promise<void> {
+    if (this.saving()) return;
+    const items = this.capturedPhotos();
+    if (items.length === 0) return;
+
+    this.saving.set(true);
+    this.savingMode.set(print ? 'print' : 'keep');
+    this.notice.set(null);
+    let newlySaved = 0;
+    try {
+      this.savingLabel.set('Enregistrement…');
+      for (const it of items) {
+        if (it.saved) continue;
+        try {
+          it.saved = await this.storage.savePhoto(it.bundle);
+          newlySaved++;
+        } catch (e) {
+          console.error('[Capture] sauvegarde échouée :', e);
+          if (newlySaved > 0) this.photosSaved.emit(newlySaved);
+          this.showNotice("Enregistrement impossible — vérifie le serveur puis réessaie. Tes photos sont toujours là.");
+          return; // on reste en revue, rien n'est perdu
+        }
+      }
+      if (newlySaved > 0) this.photosSaved.emit(newlySaved);
+
+      let printFailed = 0;
+      if (print) {
+        this.savingLabel.set('Impression…');
+        for (const it of items) {
+          try {
+            await this.storage.print(it.saved!.id, 'deco');
+          } catch (e) {
+            printFailed++;
+            console.error('[Capture] impression échouée :', e);
+          }
+        }
+      }
+
+      this.resetToPreview();
+      if (printFailed > 0) {
+        this.showNotice(
+          printFailed === items.length
+            ? "Photo enregistrée, mais l'impression a échoué. Tu peux la relancer depuis la galerie."
+            : `Photos enregistrées, mais ${printFailed} impression(s) ont échoué. Relance-les depuis la galerie.`,
+        );
+      }
+    } finally {
+      this.saving.set(false);
+      this.savingMode.set(null);
+      this.savingLabel.set('');
     }
-    if (saved > 0) this.photosSaved.emit(saved);
-    this.resetToPreview();
   }
 
   retakeAll(): void {
-    this.capturedPhotos.set([]);
-    this.decoService.clear();
-    this.phase.set('preview');
+    if (this.saving()) return;
+    this.resetToPreview();
   }
 
   resetToPreview(): void {
-    this.capturedPhotos.set([]);
+    this.setCaptured([]);
     this.decoService.clear();
     this.phase.set('preview');
   }

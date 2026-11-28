@@ -14,6 +14,24 @@ const LENS_LABEL_HINTS: Record<LensMode, string[]> = {
 export class CameraService {
   readonly ready = signal(false);
   readonly error = signal<string | null>(null);
+  /** true tant qu'un start()/stop() est en file ou en cours (l'UI ignore les changements d'objectif). */
+  readonly busy = signal(false);
+
+  // File d'attente : start()/stop() sont SÉRIALISÉS (jamais deux ouvertures/fermetures
+  // de flux concurrentes — risque de blocage libcamera CSI).
+  private queue: Promise<void> = Promise.resolve();
+  private pending = 0;
+
+  private enqueue(job: () => Promise<void>): Promise<void> {
+    this.pending++;
+    this.busy.set(true);
+    const run = this.queue.then(job);
+    this.queue = run.catch(() => undefined).finally(() => {
+      this.pending--;
+      if (this.pending === 0) this.busy.set(false);
+    });
+    return run;
+  }
 
   private stream: MediaStream | null = null;
   private videoEl: HTMLVideoElement | null = null;
@@ -54,8 +72,16 @@ export class CameraService {
     wide: { width: 2304, height: 1296 },
   };
 
-  async start(videoEl: HTMLVideoElement, lens: LensMode = 'normal'): Promise<void> {
-    await this.stop();
+  start(videoEl: HTMLVideoElement, lens: LensMode = 'normal'): Promise<void> {
+    return this.enqueue(() => this.doStart(videoEl, lens));
+  }
+
+  stop(): Promise<void> {
+    return this.enqueue(() => this.doStop());
+  }
+
+  private async doStart(videoEl: HTMLVideoElement, lens: LensMode): Promise<void> {
+    await this.doStop();
     this.videoEl = videoEl;
     this.ready.set(false);
     this.error.set(null);
@@ -150,7 +176,7 @@ export class CameraService {
     this.devicesResolved = true;
   }
 
-  async stop(): Promise<void> {
+  private async doStop(): Promise<void> {
     const hadStream = !!this.stream;
     if (this.stream) {
       this.stream.getTracks().forEach(t => t.stop());

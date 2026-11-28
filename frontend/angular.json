@@ -31,6 +31,22 @@
               }
             ],
             "styles": [
+              "node_modules/@fontsource/inter-tight/latin-400.css",
+              "node_modules/@fontsource/inter-tight/latin-500.css",
+              "node_modules/@fontsource/inter-tight/latin-600.css",
+              "node_modules/@fontsource/inter-tight/latin-700.css",
+              "node_modules/@fontsource/inter-tight/latin-900.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-400.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-600.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-700.css",
+              "node_modules/@fontsource/inter-tight/latin-ext-400.css",
+              "node_modules/@fontsource/inter-tight/latin-ext-500.css",
+              "node_modules/@fontsource/inter-tight/latin-ext-600.css",
+              "node_modules/@fontsource/inter-tight/latin-ext-700.css",
+              "node_modules/@fontsource/inter-tight/latin-ext-900.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-ext-400.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-ext-600.css",
+              "node_modules/@fontsource/bricolage-grotesque/latin-ext-700.css",
               "src/styles.scss"
             ]
           },
@@ -60,6 +76,9 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json"
+          },
           "configurations": {
             "production": {
               "buildTarget": "frontend:build:production"
