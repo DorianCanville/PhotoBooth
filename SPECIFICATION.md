@@ -156,89 +156,90 @@ Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
 
 ## 12. Caméra Canon EOS R10 — 🔧 PROPOSITION À VALIDER
 
-> Statut : **proposition** (2026-11-28). Rien n'est implémenté. Une fois validée,
-> §0, §1.2, §3 et §4 seront réécrits pour pointer ici, et le code CSI retiré.
-> Décision commanditaire déjà actée : **le Canon REMPLACE les caméras CSI**.
+> Statut : **proposition** (2026-11-28, révisée). Rien n'est implémenté.
+> Décisions commanditaire actées :
+> - le Canon **REMPLACE** les caméras CSI ; le **code CSI est supprimé** ;
+> - **photo en miroir** comme l'aperçu (décos exactes, WYSIWYG) ;
+> - en cas d'échec du déclenchement : **photo de secours depuis l'aperçu +
+>   message d'erreur** indiquant le problème et une cause probable ;
+> - **phase A = prototype USB seul** (carte de capture pas encore reçue),
+>   **phase B = carte de capture HDMI** quand le matériel arrive.
+>
+> Une fois validée, §0, §1.2, §3 et §4 seront réécrits pour pointer ici.
 
-### 12.1 Matériel et câblage
+### 12.1 Matériel
 
-```
-Canon R10 ──micro-HDMI→HDMI──> Carte capture HDMI→USB 3.0 (UVC, puce MS2130) ──> Pi 5 (port USB 3 bleu)
-          └───────────────────────── USB-C ──────────────────────────────────> Pi 5 (contrôle gphoto2)
-Alimentation R10 : fausse batterie DR-E18 + adaptateur secteur AC-E6N.
-```
-
-| Canal | Rôle | Techno |
+| Phase | Aperçu (live) | Photo pleine résolution |
 |---|---|---|
-| **HDMI → carte de capture** | **Aperçu live** 1920×1080 @ 60 fps | `getUserMedia` (vue comme une webcam UVC) |
-| **USB-C** | **Déclenchement + photo pleine résolution** (24 MP JPEG) | `gphoto2` CLI piloté par le backend |
+| **A — prototype** | USB-C, live view PTP via `gphoto2` (~960×640, ~15–30 fps attendus, **pas 60**) | USB-C, `gphoto2` (24 MP JPEG) |
+| **B — cible** | Carte de capture HDMI→USB 3.0 UVC (MS2130), 1920×1080 @ 60 fps | USB-C, `gphoto2` |
 
-Prérequis Pi : `sudo apt install gphoto2` ; **désactiver l'auto-montage gvfs**
-(`gvfs-gphoto2-volume-monitor`), qui verrouille l'appareil et fait échouer gphoto2.
+Alimentation R10 : fausse batterie DR-E18 + AC-E6N. Prérequis Pi :
+`sudo apt install gphoto2` et **désactiver l'auto-montage gvfs**
+(`gvfs-gphoto2-volume-monitor`) qui verrouille l'appareil.
 
-Réglages appareil (à documenter dans une fiche d'installation) : mode photo
-(P/Av), qualité **JPEG L fine uniquement** (pas de RAW), extinction auto **OFF**,
-affichage d'infos HDMI **OFF** (sortie « propre »), autofocus visage/œil,
-stabilisation ON, son OFF.
+Réglages appareil : mode photo (P/Av), **JPEG L fine uniquement**, extinction
+auto **OFF**, sortie HDMI sans infos (phase B), AF visage/œil, son OFF.
 
-### 12.2 Aperçu (preview)
+### 12.2 Phase A — aperçu par USB (gphoto2 live view)
 
-- Source unique : la carte de capture, sélectionnée par libellé
-  (`USB3 Video`, `MS2130`, `capture`, `HDMI` — liste configurable) puis, à défaut,
-  le **seul** périphérique vidéo présent. Plus de choix d'objectif côté invité.
-- Flux demandé **une fois** : 1920×1080, `frameRate: 60`. Mêmes interdits qu'en
-  §1.2 (pas d'`applyConstraints`, pas de stop/start en boucle).
-- **Zone utile** : en mode photo, le R10 sort une image **3:2** au centre d'un
-  signal 16:9 (bandes noires gauche/droite). L'aperçu affiche le **centre 4:3
-  de cette zone 3:2** = exactement le recadrage appliqué à la photo finale
-  (WYSIWYG §1.1). La zone 3:2 est un **réglage admin de calibration**
-  (x, y, largeur, hauteur en % du signal HDMI), défaut : 3:2 centré plein hauteur.
-- Rotation : réglage admin 0/180° (défaut **0°**, appareil monté à l'endroit).
-- Miroir : 🔧 *décision en attente* (voir 12.6, Q1).
+- Le backend lance **un seul** processus `gphoto2 --capture-movie --stdout`
+  (flux MJPEG du live view) et le diffuse en
+  `multipart/x-mixed-replace` sur `GET /api/camera/live`.
+- Le front l'affiche dans un `<img>` placé dans le cadre 4:3 existant
+  (`object-fit: cover` → centre 4:3 de l'image 3:2 = recadrage de la photo).
+- Un seul client à la fois ; le processus est arrêté quand plus personne ne
+  regarde, et relancé à la demande. Pas de relance en boucle : en cas d'échec
+  répété (3 essais), on s'arrête et on affiche l'erreur (cf. 12.5).
 
-### 12.3 Capture
+### 12.3 Capture (phases A et B)
 
-1. Fin du décompte → le front appelle `POST /api/camera/capture`.
-2. Le backend (verrou : **une seule capture à la fois**) lance
-   `gphoto2 --capture-image-and-download` vers un fichier temporaire, timeout
-   **10 s**, et renvoie le JPEG.
-3. Pendant l'attente : flash + son au moment de l'appel, puis indicateur
-   « Développement… » jusqu'à réception (latence attendue ~1–3 s : AF + transfert).
-4. Le front compose comme aujourd'hui (`composeBundle`) : recadrage « cover »
-   3:2 → 4:3 centré, décorations, brut, miniature. Sortie bornée à 4000 px de
-   large (6000×4000 → 5333×4000 → **4000×3000**).
-5. **Secours** : si gphoto2 échoue (câble, appareil en veille, timeout), la photo
-   est prise **depuis le flux HDMI** (1080p, recadré 4:3 ≈ 1440×1080) et un
-   avertissement discret est journalisé. L'invité n'est jamais bloqué.
-6. Rafale ×4 : même logique, en enchaînant les captures gphoto2 ; l'intervalle
-   s'adapte à la durée réelle de chaque prise (pas de chevauchement).
+1. Fin du décompte → `POST /api/camera/capture` (verrou : une seule à la fois).
+2. Phase A : le backend **suspend** le live view (le port USB ne sert qu'un
+   processus gphoto2), lance `gphoto2 --capture-image-and-download` (timeout
+   **10 s**), puis **relance** le live view. L'aperçu est figé ~1–3 s, masqué
+   par le flash + l'indicateur « Développement… ».
+3. Le front compose (`composeBundle`) : **miroir horizontal**, recadrage
+   « cover » 3:2 → 4:3 centré, décorations, brut, miniature. Sortie bornée à
+   4000 px (6000×4000 → **4000×3000**).
+4. **Secours** : si le déclenchement échoue, la photo est prise depuis la
+   dernière image de l'aperçu (phase A ≈ 853×640, phase B ≈ 1440×1080), ET un
+   **message d'erreur** s'affiche (cf. 12.5).
+5. Rafale ×4 : captures enchaînées, intervalle adapté à la durée réelle.
 
-### 12.4 Backend — nouveaux endpoints
+### 12.4 Backend — endpoints
 
 | Endpoint | Rôle |
 |---|---|
-| `POST /api/camera/capture` | Déclenche + télécharge, renvoie `image/jpeg` (ou 503 + raison) |
-| `GET /api/camera/status` | `gphoto2 --auto-detect` + modèle + batterie si dispo (affiché en admin) |
+| `GET /api/camera/live` | Flux MJPEG du live view (phase A) |
+| `POST /api/camera/capture` | Déclenche + télécharge, renvoie `image/jpeg`, ou 503 `{ code, message, hint }` |
+| `GET /api/camera/status` | `gphoto2 --auto-detect`, modèle, dernière erreur |
 
-Exécution via `execFile` (jamais de shell), fichier temp supprimé après envoi.
+Exécution via `spawn`/`execFile` (jamais de shell). Fichiers temp supprimés.
 
-### 12.5 Admin
+### 12.5 Messages d'erreur (traduction des erreurs gphoto2)
 
-- Statut appareil (connecté / modèle / dernière erreur).
-- Calibration de la zone utile 3:2 (§12.2) avec aperçu.
-- Rotation 0/180°.
-- Bouton « Photo test » (capture gphoto2 sans sauvegarde).
+| Symptôme détecté | Message invité / admin | Cause probable affichée |
+|---|---|---|
+| Aucun appareil détecté | « Appareil photo non détecté » | Câble USB débranché ou appareil éteint |
+| `Could not claim the USB device` | « Appareil occupé » | Un autre programme l'utilise (auto-montage gvfs) |
+| Timeout / `I/O in progress` | « L'appareil ne répond pas » | Appareil en veille — désactiver l'extinction auto |
+| AF impossible (`Out of Focus`) | « Mise au point impossible » | Trop sombre ou sujet trop proche |
+| Carte pleine / absente | « Carte mémoire pleine ou absente » | Vider / insérer la carte SD |
+| Autre | « Erreur appareil photo » | Message brut de gphoto2 (admin) |
 
-### 12.6 Questions ouvertes (à trancher avant de coder)
+La photo de secours est quand même proposée en revue ; le message reste visible
+jusqu'à fermeture.
 
-1. **Miroir** : l'aperçu est en miroir (selfie), la photo non → une déco posée
-   sur une tête se retrouve à côté sur la photo. Options : (a) photo aussi en
-   miroir ; (b) aperçu non miroir ; (c) garder, inverser x des décos à l'export.
-2. **Secours HDMI** : acceptable en qualité 1080p, ou préférer un message
-   « réessaie » ?
-3. **Validation matériel** : confirmer sur le R10 que la sortie HDMI **reste
-   active pendant la session USB/PTP** de gphoto2 (non garanti sur tous les
-   boîtiers Canon). Sinon : capture depuis le flux HDMI uniquement, ou
-   connexion gphoto2 ouverte seulement le temps de la prise.
-4. **Code CSI** : supprimé, ou conservé désactivé derrière un réglage admin
-   (« source caméra : Canon / CSI ») pour dépannage ?
+### 12.6 Phase B — carte de capture (plus tard)
+
+L'aperçu passe sur la carte de capture (`getUserMedia`, 1920×1080 @ 60 fps,
+sélection par libellé `USB3 Video`/`MS2130`/`HDMI`), zone utile 3:2 calibrable
+en admin. Le live view USB n'est plus utilisé : gphoto2 ne sert qu'à la capture.
+**À vérifier sur le matériel** : la sortie HDMI reste active pendant la session
+USB/PTP.
+
+### 12.7 Admin
+
+- Statut appareil (connecté / modèle / dernière erreur) + bouton « Photo test ».
+- Rotation 0/180° (défaut 0°). Calibration zone utile (phase B).
