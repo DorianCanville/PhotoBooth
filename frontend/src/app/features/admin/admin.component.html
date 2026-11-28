@@ -72,6 +72,27 @@
           <div class="settings-actions">
             <button class="pb-btn pb-btn-accent" (click)="saveSettings()">Enregistrer</button>
           </div>
+
+          <div class="printer-block">
+            <div class="printer-head">
+              <strong>Imprimante</strong>
+              <button class="pb-btn" (click)="refreshPrinter()" [disabled]="printerBusy()">Actualiser</button>
+            </div>
+            @if (printer(); as pr) {
+              <div class="printer-state" [class.bad]="pr.state === 'stopped' || !pr.accepting">
+                {{ pr.printer }} —
+                {{ pr.state === 'idle' ? 'Prête' : pr.state === 'printing' ? 'Impression en cours' : pr.state === 'stopped' ? 'ARRÊTÉE' : 'État inconnu' }}
+                @if (pr.reason) { ({{ pr.reason }}) }
+                @if (!pr.accepting) { — n'accepte plus de jobs }
+              </div>
+              <div class="printer-jobs">
+                {{ pr.jobs.length }} job{{ pr.jobs.length > 1 ? 's' : '' }} en file
+                @for (j of pr.jobs; track j.id) { <span class="job-chip">{{ j.id }}</span> }
+              </div>
+            }
+            @if (printerMsg()) { <div class="printer-msg">{{ printerMsg() }}</div> }
+            <button class="pb-btn danger" (click)="resetPrinter()" [disabled]="printerBusy()">Débloquer la file</button>
+          </div>
         </div>
       }
 

@@ -17,6 +17,7 @@
 | Flash visuel + son d'obturateur | ✅ | Overlay blanc + `shutterClick()`. |
 | Écran de revue (review) avant sauvegarde | ✅ | Aperçu du résultat avant de garder. |
 | Garder / reprendre | ✅ | « Garder » sauvegarde toutes les photos ; « Refaire » repart en aperçu. Boutons verrouillés pendant l'enregistrement (anti double-tap). |
+| Revue après capture | ✅ | Photo 4:3 la plus grande possible (unités cq, sans défilement). Rafale : grille 2×2 ; toucher une photo l'agrandit, « Retour » revient à la grille ; les boutons s'appliquent aux 4. |
 | Garder & imprimer | ✅ | Sauvegarde puis imprime la version décorée de chaque photo (1 copie). Si l'impression échoue, la photo reste enregistrée et un message s'affiche. |
 | Double export deco + brut + miniature | ✅ | À la sauvegarde : `<id>.jpg` (avec décorations), `<id>_raw.jpg` (sans) et `<id>_thumb.jpg` (miniature 480×360). Encodage `toBlob` asynchrone, envoi multipart. |
 
@@ -34,11 +35,12 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Liste des photos | ✅ | Triées du plus récent au plus ancien. Grille sur miniatures (si présentes), chargement paresseux. |
-| Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. |
+| Liste des photos | ✅ | Galerie PLEIN ÉCRAN (fondu/translation), en-tête sur une ligne (titre, compteurs, onglets, fermer), grille `auto-fill minmax(280px,1fr)` de tuiles 4:3 uniformes (div à ratio explicite + img absolue `cover`), miniatures, chargement paresseux. |
+| Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
 | Suppression | ✅ | Supprime fichiers + métadonnées. |
 | Compteur de photos (badge) | ✅ | Synchronisé avec la capture. |
 | Impression | ✅ | Chemin partagé (`backend/src/config.ts`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi déclenchable depuis l'écran de revue (« Garder & imprimer »). |
+| Fiabilité impression | ✅ | Avant chaque job : `lpstat` ; si la file CUPS est arrêtée/n'accepte plus, `cupsenable`/`cupsaccept` automatiques (erreur claire si droits insuffisants). L'id du job est renvoyé. `GET /api/print/status` + `POST /api/print/reset`. Après impression, le front surveille la file ~60 s et affiche « Imprimante arrêtée : … » ou « N impressions en attente ». Admin : bloc « Imprimante » + « Débloquer la file ». Installation Pi : voir `INSTALL.md`. |
 
 ## 4. Éditeur photo (`features/editor`)
 

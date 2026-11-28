@@ -52,9 +52,26 @@ export class StorageService {
     return firstValueFrom(this.http.put<Record<string, unknown>>(`${this.apiBase}/settings`, patch));
   }
 
-  async print(photoId: string, variant: 'deco' | 'raw' = 'deco'): Promise<{ ok: boolean; jobInfo?: string }> {
+  async print(photoId: string, variant: 'deco' | 'raw' = 'deco'): Promise<{ ok: boolean; jobId?: string; jobInfo?: string }> {
     return firstValueFrom(
-      this.http.post<{ ok: boolean; jobInfo?: string }>(`${this.apiBase}/print`, { photoId, variant })
+      this.http.post<{ ok: boolean; jobId?: string; jobInfo?: string }>(`${this.apiBase}/print`, { photoId, variant })
     );
   }
+
+  async getPrintStatus(): Promise<PrinterStatus> {
+    return firstValueFrom(this.http.get<PrinterStatus>(`${this.apiBase}/print/status`));
+  }
+
+  /** Annule tous les jobs et réactive la file (admin). */
+  async resetPrinter(): Promise<{ ok: boolean; status?: PrinterStatus }> {
+    return firstValueFrom(this.http.post<{ ok: boolean; status?: PrinterStatus }>(`${this.apiBase}/print/reset`, {}));
+  }
+}
+
+export interface PrinterStatus {
+  printer: string;
+  state: 'idle' | 'printing' | 'stopped' | 'unknown';
+  reason: string;
+  accepting: boolean;
+  jobs: { id: string; user?: string; size?: string; date?: string }[];
 }

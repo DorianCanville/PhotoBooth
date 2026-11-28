@@ -1,7 +1,7 @@
 import { Component, OnInit, signal, inject, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { StorageService } from '../../core/services/storage.service';
+import { StorageService, PrinterStatus } from '../../core/services/storage.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { DecorationService } from '../../core/services/decoration.service';
 import { OfficialDeco } from '../../core/services/decoration.service';
@@ -23,6 +23,11 @@ export class AdminComponent implements OnInit {
   private camera = inject(CameraService);
 
   close = output<void>();
+
+  // Imprimante (CUPS)
+  printer = signal<PrinterStatus | null>(null);
+  printerBusy = signal(false);
+  printerMsg = signal('');
 
   pinPhase = signal<'enter' | 'unlocked'>('enter');
   pinInput = signal('');
@@ -56,6 +61,7 @@ export class AdminComponent implements OnInit {
     const lr = (s['lensRotation'] as Record<string, number>) || {};
     this.lensNormalRot.set(lr['normal'] ?? 180);
     this.lensWideRot.set(lr['wide'] ?? 0);
+    void this.refreshPrinter();
     await this.decoService.loadFromStorage();
 
     const od = this.decoService.officialDeco();
@@ -67,6 +73,32 @@ export class AdminComponent implements OnInit {
       this.officialEnabled.set(od.enabled ?? false);
       this.officialX.set(od.x ?? 50);
       this.officialY.set(od.y ?? 90);
+    }
+  }
+
+  async refreshPrinter(): Promise<void> {
+    this.printerBusy.set(true);
+    try {
+      this.printer.set(await this.storage.getPrintStatus());
+      this.printerMsg.set('');
+    } catch {
+      this.printer.set(null);
+      this.printerMsg.set("Statut indisponible (serveur ou CUPS injoignable).");
+    } finally {
+      this.printerBusy.set(false);
+    }
+  }
+
+  async resetPrinter(): Promise<void> {
+    this.printerBusy.set(true);
+    try {
+      const r = await this.storage.resetPrinter();
+      this.printer.set(r.status ?? null);
+      this.printerMsg.set('File débloquée.');
+    } catch {
+      this.printerMsg.set("Impossible de débloquer la file (droits CUPS ? voir INSTALL.md).");
+    } finally {
+      this.printerBusy.set(false);
     }
   }
 

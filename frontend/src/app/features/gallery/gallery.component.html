@@ -1,78 +1,85 @@
-<!-- Drawer — always in DOM, slides in/out via CSS -->
-<div class="gallery-drawer" [class.open]="open()">
-  <div class="gallery-head">
-    <div>
-      <div class="pb-label">Galerie</div>
-      <div class="gallery-count">{{ photos().length }} photo{{ photos().length !== 1 ? 's' : '' }}</div>
-      <div class="gallery-printed">{{ photos().filter(p => p.printed).length }} IMPRIMÉE{{ photos().filter(p => p.printed).length !== 1 ? 'S' : '' }}</div>
+<!-- Galerie plein écran — toujours dans le DOM, fondu/glissement via transform+opacity -->
+<div class="gallery" [class.open]="open()" [attr.aria-hidden]="!open()">
+  <header class="gallery-head">
+    <div class="head-info">
+      <h2 class="gallery-title">Galerie</h2>
+      <span class="gallery-stat">{{ photos().length }} photo{{ photos().length !== 1 ? 's' : '' }}</span>
+      <span class="gallery-stat dim">{{ printedCount() }} imprimée{{ printedCount() !== 1 ? 's' : '' }}</span>
     </div>
-    <button class="close-btn" (click)="close.emit()">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    <div class="gallery-tabs">
+      <button class="tab-btn" [class.active]="viewTab() === 'deco'" (click)="viewTab.set('deco')">Avec déco</button>
+      <button class="tab-btn" [class.active]="viewTab() === 'raw'" (click)="viewTab.set('raw')">Sans déco</button>
+    </div>
+    <button class="close-btn" (click)="close.emit()" aria-label="Fermer la galerie">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
-  </div>
+  </header>
 
-  <!-- Tabs -->
-  <div class="gallery-tabs">
-    <button class="tab-btn" [class.active]="viewTab() === 'deco'" (click)="viewTab.set('deco')">Avec déco</button>
-    <button class="tab-btn" [class.active]="viewTab() === 'raw'" (click)="viewTab.set('raw')">Sans déco</button>
-  </div>
+  @if (printWatch.alert(); as pmsg) {
+    <div class="print-banner" role="alert" (click)="printWatch.clear()">{{ pmsg }}</div>
+  }
 
-  <div class="gallery-grid">
+  <div class="gallery-scroll">
     @if (photos().length === 0) {
       <div class="gallery-empty">Aucune photo pour l'instant.<br>Lance ta première capture.</div>
-    }
-    @for (p of photos(); track p.id) {
-      <button class="gallery-item" (click)="openPhoto(p)">
-        <img [src]="gridUrl(p)" class="gallery-thumb" loading="lazy" decoding="async" />
-        @if (p.printed) {
-          <div class="printed-badge" title="Imprimée"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg></div>
+    } @else {
+      <div class="gallery-grid">
+        @for (p of photos(); track p.id) {
+          <div class="tile" role="button" tabindex="0" (click)="openPhoto(p)" (keydown.enter)="openPhoto(p)">
+            <img [src]="gridUrl(p)" class="tile-img" loading="lazy" decoding="async" alt="" />
+            @if (p.printed) {
+              <div class="printed-badge" title="Imprimée"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg></div>
+            }
+            <div class="tile-footer">{{ p.createdAt | date:'HH:mm' }}</div>
+          </div>
         }
-        <div class="item-footer">
-          <span>{{ p.createdAt | date:'HH:mm' }}</span>
-        </div>
-      </button>
+      </div>
     }
   </div>
-
-  @if (photos().length > 0) {
-    <div class="gallery-hint">Touche une photo pour l'afficher en grand</div>
-  }
 </div>
 
-<!-- Fullscreen viewer -->
-@if (selected()) {
+<!-- Visionneuse plein écran -->
+@if (selected(); as sel) {
   <div class="viewer-overlay">
     <div class="viewer-header">
-      <div class="viewer-tabs">
+      <div class="gallery-tabs">
         <button class="tab-btn" [class.active]="viewTab() === 'deco'" (click)="viewTab.set('deco')">Avec déco</button>
         <button class="tab-btn" [class.active]="viewTab() === 'raw'" (click)="viewTab.set('raw')">Sans déco</button>
       </div>
-      <button class="close-btn" (click)="closeViewer()">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      <span class="viewer-count">{{ selectedIndex() + 1 }} / {{ photos().length }}</span>
+      <button class="close-btn" (click)="closeViewer()" aria-label="Fermer">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
 
-    <div class="viewer-canvas">
-      <button class="viewer-nav left" (click)="navigate(-1)">‹</button>
+    <div class="viewer-canvas"
+      (pointerdown)="swipeStart($event)"
+      (pointerup)="swipeEnd($event)"
+      (pointercancel)="swipeCancel()">
+      <button class="viewer-nav left" (click)="navigate(-1)" [disabled]="selectedIndex() <= 0" aria-label="Précédente">‹</button>
       <img
-        [src]="viewTab() === 'raw' && photoRawUrl(selected()!) ? photoRawUrl(selected()!)! : photoFileUrl(selected()!)"
-        class="viewer-image"
+        [src]="viewTab() === 'raw' && photoRawUrl(sel) ? photoRawUrl(sel)! : photoFileUrl(sel)"
+        class="viewer-image" alt="" draggable="false"
       />
-      <button class="viewer-nav right" (click)="navigate(1)">›</button>
+      <button class="viewer-nav right" (click)="navigate(1)" [disabled]="selectedIndex() >= photos().length - 1" aria-label="Suivante">›</button>
     </div>
 
+    @if (printError() || printWatch.alert()) {
+      <div class="viewer-alert" role="alert">{{ printError() || printWatch.alert() }}</div>
+    }
+
     <div class="viewer-footer">
-      <button class="pb-btn primary" (click)="printPhoto(selected()!)" [disabled]="printing()">
-        @if (printing()) {
+      <button class="pb-btn primary" (click)="printPhoto(sel)" [disabled]="printingId() !== null">
+        @if (printingId() === sel.id) {
           Impression…
         } @else {
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
           {{ viewTab() === 'raw' ? 'Imprimer (sans déco)' : 'Imprimer (avec déco)' }}
         }
       </button>
-      <button class="pb-btn" (click)="edit.emit(selected()!); closeViewer()">Éditer</button>
-      @if (printError()) { <span class="print-error">{{ printError() }}</span> }
-      <button class="pb-btn danger" style="margin-left:auto" (click)="deletePhoto(selected()!)">Supprimer</button>
+      @if (sel.printed && printingId() !== sel.id) { <span class="printed-chip">Déjà imprimée</span> }
+      <button class="pb-btn" (click)="edit.emit(sel); closeViewer()">Éditer</button>
+      <button class="pb-btn danger push-right" (click)="deletePhoto(sel)">Supprimer</button>
     </div>
   </div>
 }

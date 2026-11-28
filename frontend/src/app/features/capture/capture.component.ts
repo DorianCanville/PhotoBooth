@@ -6,6 +6,7 @@ import { CommonModule } from '@angular/common';
 import { CameraService, LensMode } from '../../core/services/camera.service';
 import { AudioService } from '../../core/services/audio.service';
 import { CompositingService, ComposedPhoto } from '../../core/services/compositing.service';
+import { PrintWatchService } from '../../core/services/print-watch.service';
 import { StorageService, Photo } from '../../core/services/storage.service';
 import { DecorationService, OfficialDeco, CustomSticker } from '../../core/services/decoration.service';
 import { DecorationLayerComponent } from './decoration-layer.component';
@@ -43,6 +44,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   audio = inject(AudioService);
   compositing = inject(CompositingService);
   storage = inject(StorageService);
+  printWatch = inject(PrintWatchService);
   decoService = inject(DecorationService);
 
   /** Photo count for gallery badge — passed from app */
@@ -75,6 +77,8 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   officialEditorOpen = signal(false);
 
   capturedPhotos = signal<CapturedItem[]>([]);
+  /** Rafale : index de la photo agrandie en revue (null = grille 2×2). */
+  zoomIdx = signal<number | null>(null);
 
   /** Garde de l'écran de revue : sauvegarde/impression en cours (anti double-tap). */
   saving = signal(false);
@@ -122,6 +126,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   }
   private setCaptured(items: CapturedItem[]): void {
     this.revokeCaptured(this.capturedPhotos());
+    this.zoomIdx.set(null);
     this.capturedPhotos.set(items);
   }
   private makeItem(bundle: ComposedPhoto): CapturedItem {
@@ -253,11 +258,13 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
       if (newlySaved > 0) this.photosSaved.emit(newlySaved);
 
       let printFailed = 0;
+      let lastJobId: string | undefined;
       if (print) {
         this.savingLabel.set('Impression…');
         for (const it of items) {
           try {
-            await this.storage.print(it.saved!.id, 'deco');
+            const r = await this.storage.print(it.saved!.id, 'deco');
+            lastJobId = r.jobId;
           } catch (e) {
             printFailed++;
             console.error('[Capture] impression échouée :', e);
@@ -266,6 +273,8 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
       }
 
       this.resetToPreview();
+      // Surveille la file quelques secondes (imprimante arrêtée, jobs empilés…).
+      if (print && printFailed < items.length) void this.printWatch.watch(lastJobId);
       if (printFailed > 0) {
         this.showNotice(
           printFailed === items.length

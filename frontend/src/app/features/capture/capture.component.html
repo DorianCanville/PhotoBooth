@@ -41,7 +41,9 @@
   }
 
   <!-- ── Avertissement (erreur d'impression / sauvegarde…) ── -->
-  @if (notice(); as msg) {
+  @if (printWatch.alert(); as pmsg) {
+    <div class="notice-toast print-alert" role="alert" (click)="printWatch.clear()">{{ pmsg }}</div>
+  } @else if (notice(); as msg) {
     <div class="notice-toast" role="alert" (click)="notice.set(null)">{{ msg }}</div>
   }
 
@@ -250,13 +252,26 @@
       <div class="review-inner">
         <div class="review-header">
           <div class="pb-label">{{ captureMode() === 'burst' ? 'Rafale' : 'Photo' }}</div>
-          <div class="review-title">Tu la gardes ?</div>
+          <div class="review-title">Tu {{ capturedPhotos().length > 1 ? 'les' : 'la' }} gardes ?</div>
         </div>
 
-        <div class="review-photos">
-          @for (p of capturedPhotos(); track $index) {
-            <div class="review-photo-wrap">
-              <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
+        <div class="review-stage">
+          @if (capturedPhotos().length === 1) {
+            <div class="review-frame">
+              <img [src]="capturedPhotos()[0].previewUrl" class="review-thumb" decoding="async" />
+            </div>
+          } @else if (zoomIdx() !== null && capturedPhotos()[zoomIdx()!]; as z) {
+            <button class="review-frame zoomed" (click)="zoomIdx.set(null)" aria-label="Revenir aux photos">
+              <img [src]="z.previewUrl" class="review-thumb" decoding="async" />
+              <span class="review-back">‹ Retour aux {{ capturedPhotos().length }} photos</span>
+            </button>
+          } @else {
+            <div class="review-grid">
+              @for (p of capturedPhotos(); track $index) {
+                <button class="review-cell" (click)="zoomIdx.set($index)" [attr.aria-label]="'Agrandir la photo ' + ($index + 1)">
+                  <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
+                </button>
+              }
             </div>
           }
         </div>
