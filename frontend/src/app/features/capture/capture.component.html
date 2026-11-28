@@ -3,16 +3,17 @@
   <!-- ── Fond gradient ── -->
   <div class="bg-grad"></div>
 
-  <!-- ── Video — always in DOM ── -->
-  <video
+  <!-- ── Aperçu caméra — toujours dans le DOM ──
+       Flux MJPEG produit par rpicam-vid côté processus principal, décodé et
+       peint ici par CameraService. Un <canvas> et non une <img> : le chemin
+       <img>+MJPEG de Chromium plafonne à ~33 images/s (mesuré), le canvas
+       affiche les 60. Voir electron/camera.js et camera.service.ts. -->
+  <canvas
     #videoEl
-    autoplay
-    playsinline
-    muted
     class="camera-feed"
     [style.transform]="'scaleX(-1) rotate(' + camera.rotationDeg() + 'deg)'"
     [style.opacity]="camera.ready() ? 1 : 0"
-  ></video>
+  ></canvas>
 
   @if (!camera.ready() && !camera.error()) {
     <div class="camera-state">
@@ -31,6 +32,86 @@
   <!-- ── Decoration layer ── -->
   @if (phase() === 'preview') {
     <app-decoration-layer></app-decoration-layer>
+  }
+
+  <!-- ── Diagnostic caméra ──
+       Mesuré aux deux bouts de la chaîne : `reçues` = ce que le processus
+       principal livre, `affichées` = ce qui arrive vraiment à l'écran. Si les
+       deux divergent, le décodage ne suit pas et `abandons` le confirme. -->
+  @if (showDiag() && camera.stats(); as st) {
+    <div class="diag">
+      <div class="diag-title">Diagnostic caméra</div>
+      <div class="diag-grid">
+        <span>Reçues</span><b>{{ st.recvFps }} img/s</b>
+        <span>Affichées</span>
+        <b [class.diag-bad]="st.paintFps < st.recvFps * 0.8">{{ st.paintFps }} img/s</b>
+        <span>Abandons</span>
+        <b [class.diag-bad]="st.dropFps > st.recvFps * 0.2">{{ st.dropFps }} img/s</b>
+        <span>Décodage</span>
+        <b [class.diag-bad]="st.recvFps > 0 && st.decodeMs > 1000 / st.recvFps">{{ st.decodeMs | number:'1.0-1' }} ms</b>
+        <span>Retard</span>
+        <b [class.diag-bad]="st.lagMs > 60">{{ st.lagMs | number:'1.0-0' }} ms</b>
+        <span>Poids</span><b>{{ st.koPerFrame | number:'1.0-0' }} ko</b>
+        <span>Débit</span>
+        <b [class.diag-bad]="st.mbPerSec > 4">{{ st.mbPerSec | number:'1.0-2' }} Mo/s</b>
+      </div>
+      @if (camera.settings(); as cfg) {
+        <div class="diag-cfg">
+          {{ camera.activeSensor() }}<br />
+          {{ cfg.fps }} img/s demandées · qualité {{ cfg.quality }} · {{ cfg.denoise }}<br />
+          calibration {{ cfg.tuning }} ·
+          {{ camera.lensPosition() ? 'point fixe ' + camera.lensPosition() : 'autofocus' }}
+        </div>
+      }
+      <div class="diag-help">
+        Décodage supérieur au budget par image (1000 / reçues) = le flux est
+        trop lourd pour la cadence demandée.<br />
+        Essayer : <code>STREAM_FPS=30 ./run.sh</code>,
+        <code>STREAM_QUALITY=80</code>, <code>DENOISE=cdn_fast</code>
+      </div>
+    </div>
+  }
+
+  <!-- ── Zone de mise au point ──
+       Rectangle de diagnostic : c'est la région que l'autofocus mesure
+       réellement (`--autofocus-window` passé à rpicam-vid, remonté par
+       `camera:start`). Le flux couvrant tout l'écran, les fractions de la
+       fenêtre AF se traduisent directement en pourcentages de l'écran. -->
+  @if (showAfZone() && phase() !== 'review' && camera.ready()) {
+    @if (camera.lensPosition(); as lp) {
+      <div class="af-fixed-tag">Mise au point fixe · {{ lp }}</div>
+    } @else if (!camera.afWindow()) {
+      <!-- Autofocus sans zone restreinte : pas de rectangle à dessiner, mais
+           l'état doit rester lisible — sinon « aucun indicateur » se confond
+           avec « plus d'autofocus ». -->
+      <div class="af-fixed-tag">Autofocus · plein cadre</div>
+    }
+  }
+  @if (showAfZone() && camera.afWindow(); as af) {
+    @if (phase() !== 'review' && camera.ready()) {
+      <div class="af-zone"
+           [style.left.%]="af[0] * 100"
+           [style.top.%]="af[1] * 100"
+           [style.width.%]="af[2] * 100"
+           [style.height.%]="af[3] * 100">
+        <span class="af-zone-tag">Mise au point</span>
+      </div>
+    }
+  }
+
+  <!-- ── Cadre de la photo ──
+       L'aperçu est en 16:9 plein écran, la photo enregistrée en 3:2 (= tirage
+       10×15). Le cadre orange délimite donc exactement ce qui est gardé : ce
+       qui déborde à gauche et à droite se voit à l'écran mais n'est ni
+       enregistré ni imprimé. Purement visuel (pointer-events: none). -->
+  @if (showPrintGuide() && phase() !== 'review' && camera.ready()) {
+    <div class="print-guide">
+      <div class="print-guide-photo">
+        <div class="print-guide-box">
+          <span class="print-guide-tag">Photo &amp; tirage · 10×15 (3:2)</span>
+        </div>
+      </div>
+    </div>
   }
 
   <!-- ── Flash ── -->
@@ -83,6 +164,24 @@
             }
           </button>
         }
+
+        <!-- Panneau de diagnostic caméra -->
+        <button class="pb-pill-btn" [class.active]="showDiag()" (click)="showDiag.set(!showDiag())">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2 6 4-14 2 8h6"/></svg>
+          Diagnostic
+        </button>
+
+        <!-- Zone de mise au point (diagnostic autofocus) -->
+        <button class="pb-pill-btn" [class.active]="showAfZone()" (click)="showAfZone.set(!showAfZone())">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          Zone AF
+        </button>
+
+        <!-- Repère de cadrage impression -->
+        <button class="pb-pill-btn" [class.active]="showPrintGuide()" (click)="showPrintGuide.set(!showPrintGuide())">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>
+          Cadre photo
+        </button>
 
         @if (decoService.adminUnlocked()) {
           <button class="pb-pill-btn active" (click)="toggleAdmin()">🔓 Quitter admin</button>
@@ -253,10 +352,17 @@
         </div>
 
         <div class="review-actions">
-          <button class="pb-btn danger" (click)="retakeAll()">Refaire</button>
-          <button class="pb-btn" (click)="keep()">Garder</button>
-          <button class="pb-btn primary" (click)="keep()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg> Garder &amp; imprimer</button>
+          <button class="pb-btn danger" (click)="retakeAll()" [disabled]="printing()">Refaire</button>
+          <button class="pb-btn" (click)="keep()" [disabled]="printing()">Garder</button>
+          <button class="pb-btn primary" (click)="keep(true)" [disabled]="printing()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg> @if (printing()) { Impression… } @else { Garder &amp; imprimer }</button>
         </div>
+
+        @if (printError(); as err) {
+          <div class="review-print-error">
+            <strong>Impression impossible</strong>
+            <span>{{ err }}</span>
+          </div>
+        }
 
         <button class="review-cancel" (click)="retakeAll()">Annuler la prise</button>
       </div>

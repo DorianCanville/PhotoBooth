@@ -1,12 +1,12 @@
 import { Component, OnInit, OnDestroy, signal, inject, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { StorageService } from '../../core/services/storage.service';
+import { StorageService, PrinterStatus } from '../../core/services/storage.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { DecorationService } from '../../core/services/decoration.service';
 import { CameraService } from '../../core/services/camera.service';
 
-type AdminTab = 'settings' | 'stickers';
+type AdminTab = 'settings' | 'stickers' | 'printer';
 
 @Component({
   selector: 'app-admin',
@@ -29,7 +29,17 @@ export class AdminComponent implements OnInit, OnDestroy {
   adminPin = '1234';
 
   activeTab = signal<AdminTab>('settings');
-  tabs: AdminTab[] = ['settings', 'stickers'];
+  tabs: AdminTab[] = ['settings', 'stickers', 'printer'];
+
+  // ── Imprimante ─────────────────────────────────────────────────────────────
+  // Panneau de dépannage ajouté après l'emballement de la file du 2026-09-09
+  // (18 travaux empilés, plus aucun moyen de le voir ni de le vider depuis la
+  // borne). Voir IMPRESSION-FILE-ATTENTE.md.
+  printer = signal<PrinterStatus | null>(null);
+  printerBusy = signal(false);
+  printerMsg = signal<string | null>(null);
+  printerError = signal<string | null>(null);
+  private printerWatch?: number;
 
   // Plein écran (réservé à l'admin). Reflète l'état réel du document.
   isFullscreen = signal(!!document.fullscreenElement);
@@ -52,10 +62,61 @@ export class AdminComponent implements OnInit, OnDestroy {
     this.lensWideRot.set(lr['wide'] ?? 0);
     await this.decoService.loadFromStorage();
     document.addEventListener('fullscreenchange', this.onFsChange);
+    void this.refreshPrinter();
+    this.printerWatch = window.setInterval(() => void this.refreshPrinter(), 5000);
   }
 
   ngOnDestroy(): void {
     document.removeEventListener('fullscreenchange', this.onFsChange);
+    if (this.printerWatch !== undefined) clearInterval(this.printerWatch);
+  }
+
+  async refreshPrinter(): Promise<void> {
+    try {
+      this.printer.set(await this.storage.printerStatus());
+    } catch (e) {
+      this.printer.set(null);
+      this.printerError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Vide la file : annule tous les travaux en attente pour cette imprimante. */
+  async cancelAllPrints(): Promise<void> {
+    this.printerBusy.set(true);
+    this.printerMsg.set(null);
+    this.printerError.set(null);
+    try {
+      const r = await this.storage.cancelAllPrints();
+      this.printerMsg.set(
+        r.cancelled === 0 ? 'La file était déjà vide.' : `${r.cancelled} tirage(s) annulé(s).`
+      );
+    } catch (e) {
+      this.printerError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.printerBusy.set(false);
+      await this.refreshPrinter();
+    }
+  }
+
+  /** Réactive une file arrêtée par CUPS après une erreur d'imprimante. */
+  async resetPrinter(): Promise<void> {
+    this.printerBusy.set(true);
+    this.printerMsg.set(null);
+    this.printerError.set(null);
+    try {
+      this.printer.set(await this.storage.resetPrinter());
+      this.printerMsg.set('Imprimante réactivée.');
+    } catch (e) {
+      this.printerError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.printerBusy.set(false);
+    }
+  }
+
+  /** Âge d'un travail, en minutes, pour l'affichage. */
+  jobAgeMin(ageMs: number | null): string {
+    if (ageMs === null) return '?';
+    return String(Math.floor(ageMs / 60000));
   }
 
   async toggleFullscreen(): Promise<void> {

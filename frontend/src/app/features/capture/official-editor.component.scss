@@ -3,7 +3,7 @@
 .oe-backdrop {
   position: absolute; inset: 0;
   background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(20px);
+  backdrop-filter: var(--pb-glass-blur);
   display: flex; align-items: center; justify-content: center;
   padding: 40px;
 }
@@ -92,7 +92,6 @@
   border: 1px solid var(--pb-border); border-radius: var(--pb-r-sm);
   background: var(--pb-surface); color: var(--pb-text); font-size: 16px; outline: none;
 }
-.oe-fonts { display: flex; flex-direction: column; gap: 6px; }
 .oe-font {
   appearance: none; text-align: left; padding: 10px 14px; border-radius: var(--pb-r-sm);
   border: 1px solid var(--pb-border); background: var(--pb-surface);

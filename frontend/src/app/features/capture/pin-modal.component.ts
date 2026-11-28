@@ -35,8 +35,10 @@ import { DecorationService } from '../../core/services/decoration.service';
 :host { position: absolute; inset: 0; z-index: 50; }
 .pin-backdrop {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(20px);
+  /* Pas de backdrop-filter : la capture reste montée derrière, donc le flux
+     tourne et le compositeur referait le flou à chaque image (voir
+     SPECIFICATION.md §3quater). Fond opacifié à la place. */
+  background: rgba(0,0,0,0.86);
   display: flex; align-items: center; justify-content: center;
 }
 .pin-card {

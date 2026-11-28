@@ -36,7 +36,7 @@
         <div class="pb-chips">
           @for (t of tabs; track t) {
             <button class="pb-chip" [class.active]="activeTab() === t" (click)="activeTab.set(t)">
-              {{ t === 'settings' ? 'Paramètres' : 'Stickers' }}
+              {{ t === 'settings' ? 'Paramètres' : t === 'stickers' ? 'Stickers' : 'Imprimante' }}
             </button>
           }
         </div>
@@ -100,6 +100,63 @@
               </div>
             }
           </div>
+        </div>
+      }
+
+      <!-- PRINTER TAB — voir IMPRESSION-FILE-ATTENTE.md (incident 2026-09-09) -->
+      @if (activeTab() === 'printer') {
+        <div class="tab-content">
+          @if (printer(); as pr) {
+            <div class="settings-row">
+              <label class="settings-label">{{ pr.printer }}</label>
+              <span class="printer-state" [class.ko]="!!pr.blocked">
+                {{ !pr.known ? 'inconnue de CUPS'
+                   : !pr.enabled ? 'file arrêtée'
+                   : !pr.accepting ? 'n\'accepte plus de travaux'
+                   : pr.printing ? 'en cours de tirage' : 'prête' }}
+              </span>
+            </div>
+
+            @if (pr.blocked) { <p class="printer-blocked">⚠ {{ pr.blocked }}</p> }
+
+            <div class="settings-row">
+              <label class="settings-label">File d'attente</label>
+              <span class="printer-state">{{ pr.queued }} / {{ pr.maxQueued }} travaux</span>
+            </div>
+
+            @if (pr.jobs.length === 0) {
+              <p class="empty-msg">File vide.</p>
+            } @else {
+              <div class="job-list">
+                @for (j of pr.jobs; track j.id) {
+                  <div class="job-item">
+                    <span class="job-id">{{ j.id }}</span>
+                    <span class="job-age">déposé il y a {{ jobAgeMin(j.ageMs) }} min</span>
+                  </div>
+                }
+              </div>
+            }
+
+            <div class="settings-actions">
+              <button class="pb-btn" (click)="refreshPrinter()" [disabled]="printerBusy()">Rafraîchir</button>
+              <button class="pb-btn danger" (click)="cancelAllPrints()"
+                [disabled]="printerBusy() || pr.queued === 0">
+                Vider la file
+              </button>
+              <button class="pb-btn" (click)="resetPrinter()" [disabled]="printerBusy()">
+                Réactiver l'imprimante
+              </button>
+            </div>
+
+            @if (printerMsg()) { <p class="printer-msg">{{ printerMsg() }}</p> }
+            @if (printerError()) { <p class="printer-blocked">{{ printerError() }}</p> }
+            <p class="printer-raw">{{ pr.raw }}</p>
+          } @else {
+            <p class="empty-msg">État de l'imprimante indisponible.</p>
+            <div class="settings-actions">
+              <button class="pb-btn" (click)="refreshPrinter()">Réessayer</button>
+            </div>
+          }
         </div>
       }
 

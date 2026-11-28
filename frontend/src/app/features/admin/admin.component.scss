@@ -191,3 +191,55 @@
   flex: 1;
   accent-color: var(--pb-accent);
 }
+
+/* ── Onglet imprimante ── (voir IMPRESSION-FILE-ATTENTE.md) */
+.printer-state {
+  font-family: var(--pb-font-mono);
+  font-size: 13px;
+  color: var(--pb-text-muted);
+
+  &.ko { color: var(--pb-danger); }
+}
+
+.printer-blocked {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-sm);
+  background: rgba(232, 93, 93, 0.14);
+  color: var(--pb-danger);
+  font-size: 14px;
+}
+
+.printer-msg {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--pb-text-muted);
+}
+
+.printer-raw {
+  margin: 12px 0 0;
+  font-family: var(--pb-font-mono);
+  font-size: 11px;
+  color: var(--pb-text-faint);
+  word-break: break-word;
+}
+
+.job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.job-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-r-sm);
+  font-size: 13px;
+}
+
+.job-id { font-family: var(--pb-font-mono); }
+.job-age { color: var(--pb-text-muted); }

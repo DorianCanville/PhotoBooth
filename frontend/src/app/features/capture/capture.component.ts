@@ -2,7 +2,7 @@ import {
   Component, AfterViewInit, OnDestroy,
   ViewChild, ElementRef, signal, computed, inject, output, input
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, DecimalPipe } from '@angular/common';
 import { CameraService, LensMode } from '../../core/services/camera.service';
 import { AudioService } from '../../core/services/audio.service';
 import { CompositingService } from '../../core/services/compositing.service';
@@ -23,12 +23,12 @@ const LENS_ZOOM: Record<LensMode, number> = { normal: 1, wide: 1 };
 @Component({
   selector: 'app-capture',
   standalone: true,
-  imports: [CommonModule, DecorationLayerComponent, DecorationPickerComponent, PinModalComponent, OfficialEditorComponent],
+  imports: [CommonModule, DecimalPipe, DecorationLayerComponent, DecorationPickerComponent, PinModalComponent, OfficialEditorComponent],
   templateUrl: './capture.component.html',
   styleUrl: './capture.component.scss',
 })
 export class CaptureComponent implements AfterViewInit, OnDestroy {
-  @ViewChild('videoEl') videoElRef!: ElementRef<HTMLVideoElement>;
+  @ViewChild('videoEl') videoElRef!: ElementRef<HTMLCanvasElement>;
 
   camera = inject(CameraService);
   audio = inject(AudioService);
@@ -53,6 +53,15 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   captureMode = signal<CaptureMode>('single');
   timerSeconds = signal(5);
   controlsCollapsed = signal(false);
+  /** Repère de cadrage impression (rectangle orange) — affichable/masquable. */
+  showPrintGuide = signal(true);
+  /** Rectangle de la zone mesurée par l'autofocus (aide au diagnostic). */
+  showAfZone = signal(true);
+  /** Panneau de mesures du flux caméra (recherche de lag). */
+  showDiag = signal(false);
+  /** Impression en cours depuis l'écran de revue, et dernier échec CUPS. */
+  printing = signal(false);
+  printError = signal<string | null>(null);
 
   phase = signal<'preview' | 'countdown' | 'capturing' | 'review'>('preview');
   countdownN = signal(0);
@@ -80,7 +89,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
       const s = await this.storage.getSettings();
       const lr = s['lensRotation'] as Partial<Record<LensMode, number>> | undefined;
       if (lr) this.camera.setLensRotation(lr);
-    } catch { /* backend indisponible : on garde les valeurs par défaut */ }
+    } catch { /* réglages illisibles : on garde les valeurs par défaut */ }
 
     // Détecte les caméras avant d'ouvrir le flux : si l'objectif par défaut
     // ('normal') n'est pas branché, on bascule sur un objectif réellement
@@ -183,12 +192,46 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     setTimeout(() => this.showFlash.set(false), 200);
   }
 
-  async keep(): Promise<void> {
-    const saved = this.capturedPhotos().length;
+  /**
+   * Enregistre les photos de la prise, et les imprime si `alsoPrint`.
+   *
+   * Le bouton « Garder & imprimer » appelait `keep()` sans argument, exactement
+   * comme « Garder » : il n'imprimait donc rien (corrigé le 2026-09-06).
+   * On imprime APRÈS sauvegarde, car `print` travaille sur un id de la galerie —
+   * c'est `savePhoto` qui le crée. En rafale, chaque photo gardée est imprimée,
+   * soit autant de tirages que de vues.
+   */
+  async keep(alsoPrint = false): Promise<void> {
+    this.printError.set(null);
+    const saved: { id: string }[] = [];
     for (const p of this.capturedPhotos()) {
-      await this.storage.savePhoto(p.dataUrl, p.dataUrlRaw);
+      saved.push(await this.storage.savePhoto(p.dataUrl, p.dataUrlRaw));
     }
-    if (saved > 0) this.photosSaved.emit(saved);
+    if (saved.length > 0) this.photosSaved.emit(saved.length);
+
+    if (alsoPrint && saved.length > 0) {
+      this.printing.set(true);
+      let sent = 0;
+      try {
+        // Chaque appel vérifie l'état de l'imprimante avant d'empiler et refuse
+        // si la file est saturée ou bloquée (voir electron/printer.js) : on
+        // s'arrête au premier refus au lieu d'empiler des tirages fantômes.
+        for (const s of saved) {
+          await this.storage.print(s.id, 'deco');
+          sent++;
+        }
+      } catch (e) {
+        // Message CUPS réel plutôt qu'un « erreur » opaque : imprimante éteinte,
+        // cassette vide et file en pause ne se diagnostiquent pas autrement.
+        const msg = e instanceof Error ? e.message : String(e);
+        this.printError.set(
+          saved.length > 1 ? `${sent}/${saved.length} tirage(s) envoyé(s). ${msg}` : msg
+        );
+        this.printing.set(false);
+        return; // on reste sur la revue pour que l'invité voie l'échec
+      }
+      this.printing.set(false);
+    }
     this.resetToPreview();
   }
 

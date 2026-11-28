@@ -60,12 +60,164 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  /* Flux affiché tel quel : on voit le cadre complet du capteur, quitte à
-     avoir des bordures noires (letterbox) plutôt que de rogner. */
-  object-fit: contain;
+  /* Aperçu PLEIN ÉCRAN, sans aucune bande noire (décision 2026-09-06) : le flux
+     est désormais en 1920×1080, soit le rapport de l'écran de la borne. `cover`
+     plutôt que `contain` pour garantir zéro bande même si l'écran n'est pas
+     exactement 16:9 — sur un 16:9 pile, il ne rogne rien.
+     L'aperçu montre PLUS que la photo : le cadre orange (`.print-guide`)
+     délimite le 3:2 réellement enregistré et imprimé. */
+  object-fit: cover;
   transform-origin: center;
   transition: opacity 0.4s, transform 0.4s;
   z-index: 1;
+}
+
+/* Étiquettes des repères d'aperçu (cadre photo, zone/mise au point). Même
+   pastille pour les trois : seules la couleur et la position changent. */
+.print-guide-tag,
+.af-zone-tag,
+.af-fixed-tag {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #38bdf8;
+  color: #062031;
+  font-family: var(--pb-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.print-guide-tag {
+  background: #ff8a1f;
+  color: #1a1005;
+}
+
+/* En mise au point FIXE il n'y a plus de zone mesurée à encadrer : on affiche
+   la valeur active, utile pour la recalibrer sans fouiller dans les logs. */
+.af-fixed-tag {
+  position: absolute;
+  top: 96px;
+  left: 24px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* ── Panneau de diagnostic caméra ────────────────────────────────────────────
+   Volontairement dense et monospace : il sert à lire des chiffres, pas à être
+   joli. Masqué par défaut, il n'apparaît jamais pour un invité. */
+.diag {
+  position: absolute;
+  top: 96px;
+  right: 24px;
+  z-index: 20;
+  width: 300px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 14, 18, 0.88);
+  color: #e8edf2;
+  font-family: var(--pb-font-mono);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.diag-title {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 8px;
+}
+
+.diag-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 12px;
+
+  span { opacity: 0.65; }
+  b { font-weight: 700; text-align: right; }
+}
+
+/* Seuils : au-delà, la valeur explique le lag. */
+.diag-bad { color: #ff6b6b; }
+
+.diag-cfg,
+.diag-help {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  line-height: 1.5;
+  opacity: 0.7;
+}
+
+.diag-help code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* ── Zone de mise au point ───────────────────────────────────────────────────
+   Région réellement mesurée par l'autofocus (`--autofocus-window`). Volontairement
+   d'une autre couleur que le cadre photo orange : les deux se superposent et ne
+   veulent pas dire la même chose. Purement indicatif, jamais cliquable. */
+.af-zone {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border: 2px dashed #38bdf8;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.af-zone-tag {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+}
+
+/* ── Cadre de la photo ───────────────────────────────────────────────────────
+   Le flux d'aperçu est en 16:9 plein écran, la photo enregistrée en 3:2
+   (= tirage 10×15). Le cadre matérialise donc EXACTEMENT ce qui est gardé :
+   pleine hauteur de l'écran, largeur = hauteur × 3/2 (1620 px sur un 1080p).
+   Ce qui déborde à gauche et à droite est visible à l'écran mais n'est ni
+   enregistré ni imprimé. */
+.print-guide {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.print-guide-photo {
+  /* Le flux couvre toute la fenêtre : le cadre se centre donc dedans. */
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.print-guide-box {
+  position: relative;
+  /* 3:2 à pleine hauteur d'écran = la photo enregistrée, au pixel près. */
+  height: 100%;
+  aspect-ratio: 3 / 2;
+  /* Pas de voile sombre autour : on veut voir l'environnement réel qui entoure
+     le cadre. Seul le trait orange délimite ce qui est gardé. */
+  border: 2px dashed #ff8a1f;
+  border-radius: 2px;
+}
+
+.print-guide-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
 }
 
 .camera-state {
@@ -340,8 +492,8 @@
   inset: 0;
   z-index: 40;
   background: rgba(0,0,0,0.75);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: var(--pb-glass-blur);
+  -webkit-backdrop-filter: var(--pb-glass-blur);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -382,7 +534,7 @@
   overflow: hidden;
   box-shadow: 0 30px 80px rgba(0,0,0,0.6);
   border: 1px solid var(--pb-border);
-  aspect-ratio: 4/3;
+  aspect-ratio: 3/2;
   max-height: 380px;
 }
 
@@ -404,6 +556,26 @@
     font-size: calc(16px * var(--pb-btn-scale));
     padding: calc(18px * var(--pb-btn-scale)) calc(28px * var(--pb-btn-scale));
   }
+}
+
+/* Échec d'impression sur l'écran de revue — on affiche le message CUPS brut
+   (imprimante éteinte, cassette vide, file en pause…) plutôt qu'un texte vague. */
+.review-print-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-md, 8px);
+  border: 1px solid #ff6b6b;
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffd9d9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  text-align: left;
+  max-width: 560px;
+
+  strong { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  span { font-family: var(--pb-font-mono); opacity: 0.85; word-break: break-word; }
 }
 
 .review-cancel {

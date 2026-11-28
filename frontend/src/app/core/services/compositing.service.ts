@@ -16,8 +16,16 @@ export interface Decoration {
   imageUrl?: string; // raw data URL, kept so image decos survive a reload
 }
 
-export const PHOTO_W = 2400;
-export const PHOTO_H = 1800;
+// Format de sortie 3:2 depuis le 2026-09-06 : c'est EXACTEMENT le rapport d'un
+// tirage SELPHY 10×15, donc plus aucun rognage à l'impression — ce que le cadre
+// montre à l'écran est ce qui sort sur papier. (Avant : 2400×1800, 4:3.)
+//
+// 1620×1080 = la taille NATIVE du recadrage 3:2 dans le flux 1920×1080. Ce
+// plancher servait avant à agrandir en 2400 de large : un ×1,48 qui n'ajoutait
+// aucun détail et ne faisait que grossir les artefacts JPEG du flux (cause n°2
+// du flou constaté le 2026-09-06). On écrit désormais la résolution réelle.
+export const PHOTO_W = 1620;
+export const PHOTO_H = 1080;
 // Plafond de largeur de sortie : limite la taille fichier / le temps canvas
 // même quand la source still dépasse (capteur 64MP, etc.).
 export const PHOTO_MAX_W = 4000;
@@ -56,7 +64,7 @@ export class CompositingService {
     W?: number,
     H?: number,
   ): Promise<string> {
-    // Format de sortie 4:3 (impression). On garde ce ratio mais on adapte la
+    // Format de sortie 3:2 (= tirage 10×15). On garde ce ratio mais on adapte la
     // résolution à la source : pas d'agrandissement d'une petite source, et on
     // exploite la pleine résolution d'une capture still (moins de grain).
     const dstAspect = PHOTO_W / PHOTO_H;

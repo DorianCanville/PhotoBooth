@@ -108,7 +108,7 @@
   appearance: none;
   padding: 0;
   border: 1px solid var(--pb-border);
-  aspect-ratio: 4/3;
+  aspect-ratio: 3/2;
   background: var(--pb-surface);
   border-radius: var(--pb-r-sm);
   overflow: hidden;
@@ -246,3 +246,21 @@
 }
 
 .print-error { color: var(--pb-danger); font-size: 14px; }
+.print-msg { color: var(--pb-text-muted); font-size: 14px; }
+
+/* État imprimante. Pas de backdrop-filter ici (règle n°3 de CLAUDE.md) : la
+   galerie se superpose à l'aperçu caméra, qui reste monté derrière. */
+.printer-banner {
+  margin: 10px 16px 0;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-sm);
+  font-family: var(--pb-font-ui);
+  font-size: 13px;
+  background: var(--pb-surface);
+  color: var(--pb-text-muted);
+
+  &.blocked {
+    background: rgba(220, 60, 60, 0.16);
+    color: var(--pb-danger);
+  }
+}

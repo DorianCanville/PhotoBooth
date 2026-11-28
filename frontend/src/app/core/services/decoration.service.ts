@@ -66,7 +66,7 @@ export class DecorationService {
         this.compositing.cacheImage(od.sourceId ?? od.id, od.imageUrl);
       }
       this.adminPin = (s['adminPin'] as string) || '1234';
-    } catch { /* backend may not be up yet */ }
+    } catch { /* réglages pas encore disponibles */ }
   }
 
   // ── Admin ──────────────────────────────────────────────────────────────────
