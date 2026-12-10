@@ -25,16 +25,21 @@ button:focus, button:focus-visible { outline: none; }
   --pb-shutter-ring: rgba(212,165,116,0.4);
   --pb-shutter-core: #d4a574;
   --pb-shadow: 0 12px 40px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06) inset;
-  /* Pas de backdrop-filter (flou) : trop coûteux en GPU sur le Pi 5 au-dessus du
-     flux vidéo. On le remplace par un fond nettement plus opaque. */
-  --pb-glass: rgba(20,20,22,0.86);
+  /* Panneaux « verre ». PAS de backdrop-filter : mesuré le 2026-09-06 sur la
+     borne, un flou d'arrière-plan posé SUR l'aperçu caméra oblige le
+     compositeur à refaire un flou gaussien de toute la zone à chaque image
+     (60/s) — c'était la cause du manque de fluidité de l'aperçu. Le fond est
+     donc plus opaque pour rester lisible sans flou. */
+  --pb-glass: rgba(20,20,22,0.78);
+  --pb-glass-blur: none;
   --pb-font-display: 'Inter Tight', system-ui, sans-serif;
   --pb-font-ui: 'Inter Tight', system-ui, sans-serif;
   --pb-font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --pb-label-transform: uppercase;
   --pb-label-tracking: 0.14em;
   --pb-label-weight: 500;
-  --pb-btn-scale: 1;
+  /* Géométrie du tirage (--pb-print-w/h/left/top) : posée au démarrage par
+     applyPrintGeometryCss() (compositing.service.ts), source unique. */
 }
 
 html, body {
@@ -183,6 +188,11 @@ html, body {
     color: var(--pb-accent-text);
     font-weight: 600;
   }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 }
 
 /* ── Inline SVG icons (replace color emoji absent on the Pi) ── */
@@ -226,18 +236,21 @@ html, body {
 }
 
 /* ── Flash ── */
-@keyframes pb-flash {
-  0%   { opacity: 1; }
-  100% { opacity: 0; }
-}
+/* Blanc plein tant que la classe `fading` est absente (jusqu'à l'obturation),
+   puis fondu 0,3 s (capture.component.ts → shootOne). */
 .pb-flash {
   position: absolute;
   inset: 0;
   background: #fff;
-  animation: pb-flash 0.2s ease-out forwards;
+  opacity: 1;
+  transition: opacity 0.3s ease-out;
   pointer-events: none;
   z-index: 200;
 }
+.pb-flash.fading { opacity: 0; }
+
+/* Avertissement « aperçu de secours USB » (barre du haut de la capture). */
+.pb-pill-btn.source-warn { border-color: #f5a524; color: #f5a524; }
 
 /* ── Countdown pulse (matches proto) ── */
 @keyframes count-pulse {

@@ -4,20 +4,61 @@
   overflow: hidden;
   font-family: var(--pb-font-ui);
   /* Conteneur de taille : permet de dimensionner .stage-frame en unités cqw/cqh
-     (plus grand 4:3 qui tient dans l'écran, sans dépendre de vh). */
+     (plus petit 3:2 qui couvre tout l'écran, sans dépendre de vh). */
   container-type: size;
+  /* Hauteur des barres de l'interface (boutons en haut, commandes en bas).
+     Depuis le 2026-12-06 elles passent PAR-DESSUS le cadre photo, qui
+     remplit tout l'écran depuis le 2026-12-10. */
+  --pb-band-top: 56px;
+  --pb-band-bottom: 108px;
 }
 
-/* ── Cadre 4:3 WYSIWYG : vidéo + calque de décos dedans (bandes noires autour) ── */
-.stage-frame {
+/* ── Cadre 3:2 : aperçu + calque de décos dedans ──
+   3:2 = format natif du Canon (6000×4000) et du tirage 10×15.
+   Révisé le 2026-12-10 (spéc §1.1) : le cadre REMPLIT l'écran (« cover ») —
+   1920×1280 sur l'écran 16:9 : plus de bandes noires sur les côtés, ~100 px
+   du haut et du bas de la photo hors écran (imprimés quand même). Le calque
+   de décos garde le repère 3:2 : les stickers tombent au même endroit sur la
+   photo finale. Centré par calcul (et non `margin: auto`, qui ne centre pas
+   un élément plus grand que son conteneur). */
+.card-frame {
   position: absolute;
   inset: 0;
-  margin: auto;
-  width: min(100cqw, 133.3333cqh);
-  height: min(100cqh, 75cqw);
-  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.stage-frame {
+  --pb-stage-w: max(100cqw, 150cqh);
+  --pb-stage-h: max(100cqh, 66.6667cqw);
+  position: absolute;
+  left: calc((100cqw - var(--pb-stage-w)) / 2);
+  top: calc((100cqh - var(--pb-stage-h)) / 2);
+  width: var(--pb-stage-w);
+  height: var(--pb-stage-h);
   background: #000;
-  pointer-events: none; /* seuls les stickers (calque) captent les gestes */
+  overflow: hidden;
+  pointer-events: none; /* seule la déco (mode admin) capte les gestes */
+}
+
+/* Carte exacte (réglage « Aperçu plein écran » = non, ou mode admin) : la
+   plus grande carte 148×100 de l'écran ; le cadre 3:2 la déborde de ses bords
+   perdus, exactement comme sur le papier. */
+.capture-root.exact {
+  .card-frame {
+    inset: auto;
+    width: min(100cqw, 148cqh);
+    height: min(100cqh, 67.5676cqw);
+    left: calc((100cqw - min(100cqw, 148cqh)) / 2);
+    top: calc((100cqh - min(100cqh, 67.5676cqw)) / 2);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+  .stage-frame {
+    width: var(--pb-print-w);
+    height: var(--pb-print-h);
+    left: var(--pb-print-left);
+    top: var(--pb-print-top);
+  }
 }
 
 .bg-grad {
@@ -27,47 +68,7 @@
   z-index: 0;
 }
 
-/* ── Admin sticker placement panel ── */
-.draft-panel {
-  position: absolute;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 16px 22px;
-  border: 1.5px solid var(--pb-accent);
-  z-index: 35;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  color: var(--pb-text);
-}
-.draft-eyebrow {
-  font-family: var(--pb-font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: var(--pb-accent);
-  font-weight: 600;
-}
-.draft-name { font-size: 16px; font-weight: 600; margin-top: 2px; }
-.draft-divider { width: 1px; height: 36px; background: var(--pb-border); }
-.draft-lock {
-  appearance: none; border: none; background: transparent;
-  color: var(--pb-text); cursor: pointer;
-  display: flex; align-items: center; gap: 10px; font-size: 14px;
-}
-.draft-switch {
-  width: 44px; height: 26px; border-radius: 999px;
-  background: var(--pb-surface); position: relative; transition: background 0.2s;
-  &.on { background: var(--pb-accent); }
-}
-.draft-knob {
-  position: absolute; top: 3px; left: 3px;
-  width: 20px; height: 20px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-  transition: left 0.2s;
-}
-.draft-switch.on .draft-knob { left: 21px; }
-.draft-actions { display: flex; gap: 8px; }
+
 
 /* ── Camera ── */
 .camera-feed {
@@ -75,13 +76,32 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  /* Dans le cadre 4:3 : « cover » = centre 4:3 du flux. Pour une source 16:9
-     (grand-angle) c'est exactement le recadrage de composePhoto ; pour une
-     source 4:3 (64MP) c'est identique à « contain ». WYSIWYG, spéc §1.1. */
+  /* Dans le cadre 3:2 : « cover » = centre 3:2 du flux, exactement le recadrage
+     de composePhoto. Live view Canon 3:2 → identique à « contain ». WYSIWYG,
+     spéc §1.1. */
   object-fit: cover;
   transform-origin: center;
   transition: opacity 0.4s, transform 0.4s;
   z-index: 1;
+}
+
+
+
+/* Déclenchement Canon en cours : l'aperçu est figé ~1-3 s (spéc §12.3). */
+.developing {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  padding: 14px 28px;
+  border-radius: var(--pb-r-pill);
+  font-family: var(--pb-font-mono);
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pb-text);
+  pointer-events: none;
 }
 
 .camera-state {
@@ -111,8 +131,6 @@
   opacity: 0.6;
 }
 
-/* ── Flash ── */
-
 /* ── Countdown ── */
 .countdown-overlay {
   position: absolute;
@@ -138,12 +156,12 @@
 /* ── Burst indicator ── */
 .burst-indicator {
   position: absolute;
-  top: 30px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 12px 28px;
+  padding: 8px 24px;
   font-family: var(--pb-font-display);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--pb-text);
   z-index: 22;
@@ -152,9 +170,9 @@
 /* ── Top bar ── */
 .top-bar {
   position: absolute;
-  top: 24px;
-  left: 30px;
-  right: 30px;
+  top: 7px;
+  left: 16px;
+  right: 16px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -164,9 +182,15 @@
 
 .top-bar-left, .top-bar-right {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   align-items: center;
   pointer-events: auto;
+
+  /* Agrandies le 2026-12-10 (demande : « Galerie », « Admin » plus gros). */
+  .pb-pill-btn {
+    padding: 14px 24px; font-size: 18px; gap: 10px;
+    svg { width: 23px; height: 23px; }
+  }
 }
 
 .pb-pill-btn.danger {
@@ -174,54 +198,54 @@
   border-color: var(--pb-danger);
 }
 
-/* ── Control deck ── */
+/* ── Barre de commandes (bande du bas, sous la photo) ── */
 .control-deck {
   position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 10px;
-  display: flex;
-  align-items: stretch;
-  gap: 14px;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: var(--pb-band-bottom);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
   z-index: 15;
-  max-width: calc(100% - 60px);
 }
 
 .deck-left {
+  justify-self: end;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  justify-content: center;
-  min-width: 280px;
-}
-
-.deck-col {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  // Le chip-group s'étire sur la largeur de la colonne (min 280px) ; sans ceci
-  // les chips restent collés à gauche et laissent un écart vide à droite.
-  .pb-chip-group { width: 100%; }
-  .pb-chip { flex: 1; }
-}
-
-.deck-divider {
-  width: 1px;
-  align-self: stretch;
-  background: var(--pb-border);
-  flex-shrink: 0;
-}
-
-.deck-center {
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  justify-content: center;
-  padding: 0 8px;
+  gap: 14px;
 }
+
+/* Bouton rond « déco officielle » (spéc §6) : icône seule, allumé = affichée.
+   Fond opaque, JAMAIS de backdrop-filter au-dessus de l'aperçu (§3quater). */
+.deco-toggle {
+  appearance: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 1.5px solid var(--pb-border-strong);
+  background: var(--pb-glass);
+  color: var(--pb-text-muted);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+
+  svg { width: 30px; height: 30px; }
+  .slash { stroke-width: 2.2; }
+
+  &.on {
+    background: var(--pb-accent);
+    border-color: var(--pb-accent);
+    color: var(--pb-accent-text);
+  }
+  &:active { transform: scale(0.94); }
+}
+.deck-timer { justify-self: start; }
 
 /* ── Timer row ── */
 .timer-row {
@@ -233,16 +257,25 @@
   border-radius: var(--pb-r-pill);
 }
 
+/* Mode Photo / Rafale : agrandi le 2026-12-10 (les .pb-chip de l'admin gardent
+   leur taille). */
+.deck-mode .pb-chip {
+  padding: 14px 24px;
+  font-size: 18px;
+  gap: 10px;
+  svg { width: 23px; height: 23px; }
+}
+
 .timer-btn {
   appearance: none;
   border: none;
-  width: 52px;
-  height: 38px;
+  width: 68px;
+  height: 50px;
   border-radius: var(--pb-r-pill);
   background: transparent;
   color: var(--pb-text);
   font-family: var(--pb-font-display);
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s;
@@ -257,8 +290,8 @@
 /* ── Shutter ── */
 .shutter-btn {
   appearance: none;
-  width: 130px;
-  height: 130px;
+  width: 92px;
+  height: 92px;
   border-radius: 50%;
   border: 4px solid var(--pb-shutter-ring);
   background: var(--pb-glass);
@@ -275,14 +308,9 @@
   &:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 }
 
-.shutter-sm {
-  width: 80px;
-  height: 80px;
-}
-
 .shutter-inner {
-  width: calc(100% - 28px);
-  height: calc(100% - 28px);
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
   border-radius: 50%;
   background: var(--pb-shutter-bg);
   display: flex;
@@ -300,53 +328,11 @@
 
 .shutter-label {
   font-family: var(--pb-font-display);
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   color: var(--pb-shutter-core);
 }
 
-.shutter-sm .shutter-label { font-size: 18px; }
-.shutter-sm .shutter-dot { width: 18px; height: 18px; }
-
-/* ── Collapse btn ── */
-.collapse-btn {
-  appearance: none;
-  border: 1px solid var(--pb-border);
-  background: var(--pb-surface);
-  color: var(--pb-text);
-  cursor: pointer;
-  border-radius: var(--pb-r-md);
-  width: 56px;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: background 0.15s;
-
-  &:hover { background: var(--pb-surface-strong); }
-}
-
-/* ── Collapsed mini deck ── */
-.control-deck-mini {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 12px 18px;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  z-index: 15;
-}
-
-.mini-info {
-  font-family: var(--pb-font-mono);
-  font-size: 12px;
-  color: var(--pb-text-muted);
-  letter-spacing: 0.06em;
-}
 
 /* ── Review overlay ── */
 .review-overlay {
@@ -387,7 +373,7 @@
 }
 
 /* Zone photo : prend tout l'espace restant ; les unités cq se rapportent à
-   elle, la photo 4:3 est donc la plus grande possible sans déborder. */
+   elle, la photo 3:2 est donc la plus grande possible sans déborder. */
 .review-stage {
   flex: 1;
   min-height: 0;
@@ -398,60 +384,27 @@
   justify-content: center;
 }
 
-.review-frame,
-.review-grid {
-  width: min(100cqw, 133.333cqh);
-  aspect-ratio: 4 / 3;
+/* Carte EXACTE (spéc §1.1) : ratio 148×100, et l'image 3:2 débordée de ses
+   bords perdus, à la position mesurée (--pb-print-*, posées par
+   applyPrintGeometryCss() depuis compositing.service.ts). */
+.review-frame {
+  width: min(100cqw, 148cqh);
+  aspect-ratio: 148 / 100;
   flex-shrink: 0;
-}
-
-.review-frame,
-.review-cell {
-  appearance: none;
-  padding: 0;
-  margin: 0;
-  display: block;
   position: relative;
-  background: #000;
-  border-radius: var(--pb-r-lg);
   overflow: hidden;
+  background: #fff;
+  border-radius: 3px; /* coins de la carte SELPHY : quasi droits */
   box-shadow: 0 30px 80px rgba(0,0,0,0.6);
-  border: 1px solid var(--pb-border);
-}
-
-.review-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 10px;
-}
-
-.review-cell {
-  cursor: pointer;
-  min-width: 0;
-  min-height: 0;
-  border-radius: var(--pb-r-md);
-}
-
-.review-frame.zoomed { cursor: pointer; }
-
-.review-back {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  padding: 10px 18px;
-  border-radius: var(--pb-r-pill);
-  background: rgba(0,0,0,0.7);
-  color: #fff;
-  font-family: var(--pb-font-ui);
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .review-thumb {
-  width: 100%;
-  height: 100%;
-  object-fit: cover; /* cadre 4:3 = photo 4:3 */
+  position: absolute;
+  width: var(--pb-print-w);
+  height: var(--pb-print-h);
+  left: var(--pb-print-left);
+  top: var(--pb-print-top);
+  max-width: none;
   display: block;
 }
 
@@ -464,9 +417,29 @@
   justify-content: center;
 
   .pb-btn {
-    font-size: calc(16px * var(--pb-btn-scale));
-    padding: calc(18px * var(--pb-btn-scale)) calc(28px * var(--pb-btn-scale));
+    font-size: 16px;
+    padding: 18px 28px;
   }
+}
+
+/* Échec d'impression sur l'écran de revue — on affiche le message CUPS brut
+   (imprimante éteinte, cassette vide, file en pause…) plutôt qu'un texte vague. */
+.review-print-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-md, 8px);
+  border: 1px solid #ff6b6b;
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffd9d9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  text-align: left;
+  max-width: 560px;
+
+  strong { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  span { font-family: var(--pb-font-mono); opacity: 0.85; word-break: break-word; }
 }
 
 .review-cancel {

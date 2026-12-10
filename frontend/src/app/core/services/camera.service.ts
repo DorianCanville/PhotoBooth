@@ -1,230 +1,655 @@
 import { Injectable, signal } from '@angular/core';
+import type { CameraError, CameraSource, CameraStatus } from './storage.service';
 
-export type LensMode = 'normal' | 'wide';
+/** Boîtier de capture HDMI, reconnu par son libellé (spéc §13.6). */
+const HDMI_LABEL_RE = /guermok|ms2130|usb3 video|hdmi/i;
+/** Sans image HDMI valide pendant ce délai → secours USB. Le boîtier met ~5 s
+ *  à se caler sur le signal à l'ouverture du flux ; 15 s s'est révélé parfois
+ *  trop court (bascule USB constatée le 2026-12-06) → 25 s. */
+const HDMI_FALLBACK_MS = 25000;
+/** Boîtier HDMI absent ou refusant l'ouverture : on réessaie chaque seconde
+ *  pendant ce délai avant le secours USB. Une réinitialisation USB du boîtier
+ *  (constatée le 2026-12-10, erreurs -71) le fait disparaître ~1-3 s. */
+const BOX_WAIT_MS = 10000;
+/** Cadence du test de signal HDMI, UNIQUEMENT tant qu'aucune image valide n'a
+ *  été vue. Mesuré le 2026-12-06 : chaque relecture des pixels du <video> (même
+ *  8 lignes, même via VideoFrame.copyTo) bloque le pipeline ~30-100 ms et fait
+ *  tomber l'aperçu de 60 à ~17 i/s. On ne relit donc plus rien une fois l'image
+ *  présente. */
+const PROBE_MS = 200;
+/** Flash : l'obturation suit l'ordre de ~0,3-0,5 s (AF compris, mesuré le
+ *  2026-12-06) ; le blanc est tenu jusqu'ici (ou la fin du déclenchement). */
+const SHUTTER_MAX_MS = 700;
 
-// Indices pour identifier chaque caméra physique via le libellé du périphérique.
-//   normal = caméra 64MP (arducam Hawkeye)  ← caméra par défaut
-//   wide   = caméra grand-angle (imx708)
-const LENS_LABEL_HINTS: Record<LensMode, string[]> = {
-  normal: ['64mp', 'arducam', 'hawkeye'],
-  wide: ['imx708', 'wide', 'grand'],
-};
+/**
+ * Aperçu + déclenchement de l'appareil photo Canon EOS R10 (SPECIFICATION.md §3, §13).
+ *
+ * ARCHITECTURE (2026-12-06) :
+ *   - APERÇU 'hdmi' (normal) : la sortie HDMI du R10 arrive sur un boîtier de
+ *     capture UVC, lu ICI par `getUserMedia` (1920×1080 @ 60) dans un <video>.
+ *     Mesuré le 2026-12-06 : 60 i/s affichées, alors que le même flux passé
+ *     par le tuyau MJPEG + canvas plafonnait à 43 i/s en 1080p (19 ms de
+ *     décodage+peinture par image). Le <video> est en `object-fit: cover` dans
+ *     le cadre 3:2 : le centre 3:2 du 16:9 du R10 = exactement la photo.
+ *     Tant qu'aucune image valide n'est arrivée (boîtier qui se cale ~5 s),
+ *     l'aperçu reste masqué ; 15 s sans image valide → secours 'usb'.
+ *   - APERÇU 'usb' (secours) : live view gphoto2 ~960×640 servi en MJPEG par le
+ *     processus principal (electron/camera.js), décodé et peint dans un
+ *     <canvas> (pas d'<img> : plafond ~33 i/s, spéc §3ter), + avertissement.
+ *   - PHOTO : déclenchement réel (24 MP) par USB via `capture()`. En cas
+ *     d'échec, photo de SECOURS depuis l'aperçu + message d'erreur.
+ *   - OBTURATION : ~0,3-0,5 s après l'ordre (AF compris) ; le R10 coupe alors
+ *     son HDMI ~0,25 s, sous le flash. (Ce noir n'est PAS guetté : lire les
+ *     pixels du <video> coûte trop cher, voir PROBE_MS.)
+ *
+ * MIROIR : AUCUN depuis le 2026-12-06 (demande commanditaire : « retire tous
+ * les miroirs, on les remettra petit à petit ») — aperçu ET photo à l'endroit,
+ * les décos tombent exactement là où elles étaient à l'écran.
+ */
+export interface CameraStats {
+  recvFps: number;
+  paintFps: number;
+  dropFps: number;
+  koPerFrame: number;
+  mbPerSec: number;
+  /** Durée moyenne de `createImageBitmap` + peinture, en ms (USB). */
+  decodeMs: number;
+  /** Âge moyen d'une image au moment où elle s'affiche, en ms (USB). */
+  lagMs: number;
+}
+
+/** Résultat d'une prise de vue. */
+export interface ShotResult {
+  /** Image prête pour composeBundle : à l'endroit, recadrée. */
+  source: HTMLCanvasElement;
+  /** Vrai si la photo vient de l'aperçu (déclenchement échoué). */
+  fallback: boolean;
+  /** Erreur du déclenchement, si `fallback`. */
+  error: CameraError | null;
+  ms: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class CameraService {
+  /** L'aperçu montre une vraie image. */
   readonly ready = signal(false);
+  /** Erreur d'aperçu (bloquante pour l'affichage). */
   readonly error = signal<string | null>(null);
-  /** true tant qu'un start()/stop() est en file ou en cours (l'UI ignore les changements d'objectif). */
+  /** Un déclenchement est en cours. */
   readonly busy = signal(false);
+  /** État de l'appareil (connecté, modèle, dernière erreur). */
+  readonly status = signal<CameraStatus | null>(null);
+  /** Mesures temps réel du flux (panneau de diagnostic). */
+  readonly stats = signal<CameraStats | null>(null);
+  /** Source de l'aperçu : 'usb' = secours (avertissement affiché). */
+  readonly source = signal<CameraSource>('hdmi');
+  /** Boîtier HDMI utilisé (libellé + définition), pour l'admin / diagnostic. */
+  readonly hdmiInfo = signal<string | null>(null);
 
-  // File d'attente : start()/stop() sont SÉRIALISÉS (jamais deux ouvertures/fermetures
-  // de flux concurrentes — risque de blocage libcamera CSI).
-  private queue: Promise<void> = Promise.resolve();
-  private pending = 0;
-
-  private enqueue(job: () => Promise<void>): Promise<void> {
-    this.pending++;
-    this.busy.set(true);
-    const run = this.queue.then(job);
-    this.queue = run.catch(() => undefined).finally(() => {
-      this.pending--;
-      if (this.pending === 0) this.busy.set(false);
-    });
-    return run;
-  }
-
-  private stream: MediaStream | null = null;
+  private canvasEl: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
   private videoEl: HTMLVideoElement | null = null;
-  private deviceIds = new Map<LensMode, string>();
-  private devicesResolved = false;
 
-  // Rotation appliquée à l'aperçu ET à la photo, par objectif (en degrés, 0 ou
-  // 180). Les caméras physiquement montées à l'envers se corrigent ici. Valeurs
-  // par défaut : 64MP ("normal") montée à l'envers → 180°, grand-angle → 0°.
-  // Surchargées par les réglages admin via setLensRotation().
-  private lensRotation: Record<LensMode, number> = { normal: 180, wide: 0 };
-  private currentLens: LensMode = 'normal';
+  /** Capture active (entre start et stop). */
+  private active = false;
+  private switching = false;
+  /**
+   * Aperçu suspendu (galerie plein écran par-dessus) : le <video> est mis en
+   * pause, les images USB sont jetées au lieu d'être peintes. Les flux ne sont
+   * PAS arrêtés (pas de relance, règle n°3).
+   */
+  private paused = false;
 
-  // SOURCE DE VÉRITÉ UNIQUE de la rotation courante (signal). Le template
-  // compose la transform de l'aperçu (`scaleX(-1) rotate(...)`) à partir d'ici :
-  // on évite ainsi que l'écriture impérative de `style.transform` entre en
-  // conflit avec le binding Angular du miroir (cause des retournements aléatoires).
-  readonly rotationDeg = signal(0);
+  // ── HDMI ──
+  private stream: MediaStream | null = null;
+  private probeTimer: ReturnType<typeof setInterval> | null = null;
+  private probeCtx: CanvasRenderingContext2D | null = null;
+  private lastHdmiRetry = -Infinity;
+  /** Dernière mesure du test de signal (journal, en cas de bascule USB). */
+  private lastProbe = '';
+  private lastGoodAt = 0;
+  private shutterWaiters: (() => void)[] = [];
+  private cameraDoneWaiters: (() => void)[] = [];
 
-  /** Configure la rotation par objectif (degrés) ; s'applique à chaud à l'aperçu. */
-  setLensRotation(map: Partial<Record<LensMode, number>>): void {
-    this.lensRotation = { ...this.lensRotation, ...map };
-    this.rotationDeg.set(this.normalizeDeg(this.lensRotation[this.currentLens]));
+  // ── USB (secours) ──
+  private usbRunning = false;
+  private abort: AbortController | null = null;
+  private pendingJpeg: Uint8Array | null = null;
+  private pendingAt = 0;
+  private streamUrl = '';
+  /** Appareil vu absent en secours USB : à son retour, on retente le HDMI. */
+  private sawAbsent = false;
+
+  // ── Statistiques ──
+  private recvCount = 0;
+  private recvBytes = 0;
+  private paintCount = 0;
+  private dropCount = 0;
+  private decodeMsTotal = 0;
+  private lagMsTotal = 0;
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
+
+  private get bridge() {
+    return typeof window !== 'undefined' ? window.photobooth : undefined;
   }
 
-  private normalizeDeg(deg: number): number {
-    return (((deg ?? 0) % 360) + 360) % 360;
+  setPaused(on: boolean): void {
+    this.paused = on;
+    const v = this.videoEl;
+    if (v && this.source() === 'hdmi') {
+      if (on) v.pause();
+      else void v.play().catch(() => {});
+    }
+    this.lastGoodAt = performance.now(); // galerie ouverte : pas de bascule
   }
 
-  // Résolution du flux par objectif, choisie pour exploiter le PLEIN CHAMP de
-  // chaque capteur (sinon image inutilement « zoomée ») :
-  //   normal (arducam 64MP) → capteur natif 4:3 : on demande un mode 4:3
-  //     (2312×1736). La sortie photo étant déjà 4:3, aucun rognage latéral.
-  //   wide (imx708)        → capteur natif 16:9 : 2304×1296 est un mode plein
-  //     champ (crop (0,0)/4608×2592).
-  private static readonly LENS_RESOLUTION: Record<LensMode, { width: number; height: number }> = {
-    normal: { width: 2312, height: 1736 },
-    wide: { width: 2304, height: 1296 },
-  };
+  /** Aperçu en direct plein écran (« cover ») ; faux = carte exacte (spéc §1.1). */
+  readonly fullScreenPreview = signal(true);
 
-  start(videoEl: HTMLVideoElement, lens: LensMode = 'normal'): Promise<void> {
-    return this.enqueue(() => this.doStart(videoEl, lens));
+  async refreshStatus(): Promise<CameraStatus | null> {
+    try {
+      const st = (await this.bridge?.cameraStatus()) ?? null;
+      this.status.set(st);
+      return st;
+    } catch {
+      return null;
+    }
   }
 
-  stop(): Promise<void> {
-    return this.enqueue(() => this.doStop());
-  }
-
-  private async doStart(videoEl: HTMLVideoElement, lens: LensMode): Promise<void> {
-    await this.doStop();
+  /** Ouvre l'aperçu : HDMI dans `videoEl`, ou USB de secours dans `canvasEl`. */
+  async start(canvasEl: HTMLCanvasElement, videoEl: HTMLVideoElement): Promise<void> {
+    await this.stop();
+    this.canvasEl = canvasEl;
+    this.ctx = canvasEl.getContext('2d', { alpha: false, desynchronized: true });
     this.videoEl = videoEl;
     this.ready.set(false);
     this.error.set(null);
-
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia indisponible');
-
-      await this.resolveDevices();
-
-      // Flux UNIQUE servant à la fois à l'aperçu et à la capture (~3 MP, 30fps).
-      //
-      // ⚠️ Caméras CSI (imx708 / arducam_64mp via libcamera/rp1-cfe) : changer
-      // la résolution en cours de route (applyConstraints) ou stopper/recréer
-      // le flux à répétition fait finir le pipeline libcamera en état bloqué —
-      // la caméra ne répond plus jusqu'au REDÉMARRAGE du Raspberry. On ouvre
-      // donc le flux une seule fois, à une résolution fixe correcte, et on
-      // capture la photo directement depuis ce flux (captureFrame). Pas de
-      // bascule « still mode », pas de recréation entre les prises.
-      const res = CameraService.LENS_RESOLUTION[lens];
-      const video: MediaTrackConstraints = {
-        width: { ideal: res.width },
-        height: { ideal: res.height },
-        frameRate: { ideal: 30 },
-      };
-      const deviceId = this.deviceIds.get(lens);
-      if (deviceId) {
-        video.deviceId = { exact: deviceId };
-      } else {
-        video.facingMode = 'user';
-      }
-
-      console.log(`[CameraService] start(lens="${lens}") → deviceId=${deviceId ? deviceId.slice(0, 12) + '…' : '(défaut facingMode)'}`);
-      this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
-      const track = this.stream.getVideoTracks()[0];
-      console.log(`[CameraService] flux actif : "${track?.label}"`, track?.getSettings());
-
-      // Rotation de l'aperçu selon l'objectif (caméras montées à l'envers). On
-      // n'écrit PAS style.transform ici : le template lit rotationDeg() et
-      // compose `scaleX(-1) rotate(...)` lui-même (source de vérité unique).
-      this.currentLens = lens;
-      this.rotationDeg.set(this.normalizeDeg(this.lensRotation[lens]));
-
-      videoEl.srcObject = this.stream;
-      videoEl.onloadedmetadata = () => this.ready.set(true);
-    } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+    if (!this.bridge) {
+      this.error.set('Pont Electron absent (lancer via electron/run.sh)');
+      return;
     }
+    this.active = true;
+    this.startStats();
+    await this.useSource(this.source());
   }
 
   /**
-   * Découvre les caméras physiques une seule fois et les associe aux modes.
-   * cam0 = imx708 (grand angle), cam1 = arducam 64MP (défaut).
+   * Change la source de l'aperçu. HDMI indisponible (boîtier absent, refus
+   * d'ouverture) → secours USB immédiat.
    */
-  private async resolveDevices(): Promise<void> {
-    if (this.devicesResolved) return;
-
-    // Les libellés ne sont exposés qu'après une première autorisation caméra.
-    let tmp: MediaStream | null = null;
+  async useSource(src: CameraSource): Promise<void> {
+    if (this.switching || !this.active) return;
+    this.switching = true;
     try {
-      tmp = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-    } catch {
-      // permission refusée / pas de caméra → map vide, fallback sur la caméra par défaut
+      this.ready.set(false);
+      if (src === 'hdmi') {
+        this.stopUsb();
+        this.source.set('hdmi');
+        if (await this.startHdmi()) return;
+        src = 'usb';
+      }
+      this.stopHdmi();
+      this.source.set('usb');
+      console.warn("[camera] pas d'image HDMI : aperçu de secours USB");
+      if (this.lastProbe) console.warn(`[camera] dernier test HDMI : ${this.lastProbe}`);
+      await this.startUsb();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.switching = false;
+      void this.refreshStatus();
     }
+  }
 
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const cams = devices.filter(d => d.kind === 'videoinput');
-    tmp?.getTracks().forEach(t => t.stop());
+  // ── HDMI ───────────────────────────────────────────────────────────────────
+  private async startHdmi(): Promise<boolean> {
+    const v = this.videoEl;
+    if (!v) return false;
+    // Le processus principal arrête le live view USB s'il tournait.
+    await this.bridge!.cameraStart('hdmi');
+    const opened = await this.openBox();
+    if (!opened) {
+      this.hdmiInfo.set(null);
+      return false;
+    }
+    const dev = opened.dev;
+    this.stream = opened.stream;
+    const track = this.stream.getVideoTracks()[0];
+    const st = track.getSettings();
+    this.hdmiInfo.set(`${dev.label} · ${st.width}×${st.height} @ ${Math.round(st.frameRate ?? 0)}`);
+    // Flux du boîtier interrompu : on retente d'abord le HDMI (au plus une
+    // fois par minute), puis secours USB si ça ne repart pas.
+    track.addEventListener('ended', () => {
+      if (!this.active || this.source() !== 'hdmi') return;
+      const now = performance.now();
+      const retry = now - this.lastHdmiRetry > 60000;
+      console.warn(`[camera] flux HDMI interrompu → ${retry ? 'nouvel essai HDMI' : 'secours USB'}`);
+      if (retry) this.lastHdmiRetry = now;
+      void this.useSource(retry ? 'hdmi' : 'usb');
+    });
+    v.muted = true;
+    v.srcObject = this.stream;
+    try { await v.play(); } catch { /* relancé par setPaused / prochaine image */ }
+    this.lastGoodAt = performance.now();
+    this.probeTimer = setInterval(() => this.probeHdmi(), PROBE_MS);
+    this.countVideoFrames();
+    return true;
+  }
 
-    console.log('[CameraService] Caméras détectées :',
-      cams.map((c, i) => ({ index: i, label: c.label || '(libellé masqué)', deviceId: c.deviceId.slice(0, 12) + '…' })));
+  /**
+   * Trouve et ouvre le boîtier HDMI, en réessayant chaque seconde jusqu'à
+   * BOX_WAIT_MS (boîtier en cours de réinitialisation USB, ou pas encore
+   * énuméré au démarrage). null = toujours absent / refusé → secours USB.
+   */
+  private async openBox(): Promise<{ dev: MediaDeviceInfo; stream: MediaStream } | null> {
+    const t0 = performance.now();
+    let last = '';
+    for (let attempt = 1; this.active; attempt++) {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const dev = devs.find(d => d.kind === 'videoinput' && HDMI_LABEL_RE.test(d.label));
+      if (dev) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              deviceId: { exact: dev.deviceId },
+              width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 },
+            },
+          });
+          if (attempt > 1) console.warn(`[camera] boîtier HDMI ouvert au ${attempt}e essai`);
+          return { dev, stream };
+        } catch (e) {
+          last = `ouverture refusée : ${e}`;
+        }
+      } else {
+        last = `introuvable (${devs.map(d => d.label).join(', ')})`;
+      }
+      if (performance.now() - t0 > BOX_WAIT_MS) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    console.warn(`[camera] boîtier HDMI ${last}`);
+    return null;
+  }
 
-    // 1) Association par mots-clés dans le libellé.
-    for (const mode of ['normal', 'wide'] as LensMode[]) {
-      const hints = LENS_LABEL_HINTS[mode];
-      const match = cams.find(c => hints.some(h => c.label.toLowerCase().includes(h)));
-      if (match) {
-        this.deviceIds.set(mode, match.deviceId);
-        console.log(`[CameraService] ${mode} → "${match.label}" (par libellé)`);
+  private stopHdmi(): void {
+    if (this.probeTimer) clearInterval(this.probeTimer);
+    this.probeTimer = null;
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null;
+    if (this.videoEl) this.videoEl.srcObject = null;
+  }
+
+  /** Compte les images réellement présentées (diagnostic). */
+  private countVideoFrames(): void {
+    const v = this.videoEl;
+    if (!v || !('requestVideoFrameCallback' in v)) return;
+    const cb = () => {
+      if (!this.stream || v.srcObject !== this.stream) return;
+      this.recvCount++;
+      this.paintCount++;
+      v.requestVideoFrameCallback(cb);
+    };
+    v.requestVideoFrameCallback(cb);
+  }
+
+  /**
+   * Attente de la première image HDMI valide (boîtier qui se cale, appareil
+   * éteint, câble débranché) : test de signal, puis bascule USB au-delà de
+   * HDMI_FALLBACK_MS. Dès qu'une image valide est vue : plus de test (coût,
+   * voir PROBE_MS) et arrêt du minuteur.
+   */
+  private probeHdmi(): void {
+    const v = this.videoEl;
+    if (!v || this.paused || this.source() !== 'hdmi') return;
+    this.lastProbe = `readyState=${v.readyState} ${v.videoWidth}×${v.videoHeight}`;
+    if (v.readyState >= 2 && v.videoWidth && this.hasSignal(v)) {
+      console.log(`[camera] image HDMI valide après ${Math.round((performance.now() - this.lastGoodAt) / 100) / 10} s`);
+      this.ready.set(true);
+      this.error.set(null);
+      if (this.probeTimer) clearInterval(this.probeTimer);
+      this.probeTimer = null;
+      return;
+    }
+    if (performance.now() - this.lastGoodAt > HDMI_FALLBACK_MS) void this.useSource('usb');
+  }
+
+  /**
+   * Vrai si l'image porte un vrai signal : vignette 32×18, luminance moyenne et
+   * écart-type. Le noir uniforme (boîtier non calé) a un écart-type nul ;
+   * l'écran « No Video » du boîtier une moyenne ~2/255.
+   */
+  private hasSignal(src: CanvasImageSource): boolean {
+    if (!this.probeCtx) {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 18;
+      this.probeCtx = c.getContext('2d', { willReadFrequently: true })!;
+    }
+    const ctx = this.probeCtx;
+    ctx.drawImage(src, 0, 0, 32, 18);
+    const d = ctx.getImageData(0, 0, 32, 18).data;
+    let sum = 0;
+    let sum2 = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      sum += y;
+      sum2 += y * y;
+    }
+    const n = d.length / 4;
+    const mean = sum / n;
+    const sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    this.lastProbe += ` moyenne=${mean.toFixed(1)} écart-type=${sd.toFixed(1)}`;
+    return mean >= 6 && sd >= 4;
+  }
+
+  /**
+   * Résout à la fin du déclenchement, au plus tard après `maxMs` (délai mesuré
+   * de l'obturation). À appeler AVANT `shoot()`.
+   */
+  waitShutter(maxMs = SHUTTER_MAX_MS): Promise<void> {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
+      const t = setTimeout(finish, maxMs);
+      this.shutterWaiters.push(finish);
+    });
+  }
+
+  /**
+   * Résolue quand l'appareil a FINI la prise (photo rapatriée par USB, ou
+   * échec) — avant le décodage du JPEG. C'est à peu près le moment où le R10
+   * retire ses infos de la sortie HDMI (spéc §4) : le flash se cale dessus.
+   * À appeler AVANT shoot(). `maxMs` : garde-fou.
+   */
+  waitCameraDone(maxMs: number): Promise<void> {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
+      const t = setTimeout(finish, maxMs);
+      this.cameraDoneWaiters.push(finish);
+    });
+  }
+
+  private markCameraDone(): void {
+    const w = this.cameraDoneWaiters;
+    this.cameraDoneWaiters = [];
+    w.forEach(f => f());
+  }
+
+  private markShutter(): void {
+    const w = this.shutterWaiters;
+    this.shutterWaiters = [];
+    w.forEach(f => f());
+  }
+
+  // ── USB (secours) ──────────────────────────────────────────────────────────
+  private async startUsb(): Promise<void> {
+    this.sawAbsent = false;
+    const info = await this.bridge!.cameraStart('usb');
+    this.streamUrl = info.url;
+    this.usbRunning = true;
+    void this.readStream();
+    void this.decodeLoop();
+  }
+
+  private stopUsb(): void {
+    this.usbRunning = false;
+    this.abort?.abort();
+    this.abort = null;
+    this.pendingJpeg = null;
+  }
+
+  /**
+   * Lit le flux `multipart/x-mixed-replace` et retient la dernière image reçue
+   * (analyseur incrémental basé sur le Content-Length de chaque partie). Le
+   * flux reste ouvert pendant un déclenchement (le live view est suspendu puis
+   * relancé côté processus principal) ; s'il se termine, on se reconnecte.
+   */
+  private async readStream(): Promise<void> {
+    const abort = new AbortController();
+    this.abort = abort;
+    try {
+      const res = await fetch(this.streamUrl, { signal: abort.signal });
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      const hdr = new Uint8Array(512);
+      let hdrLen = 0;
+      let body: Uint8Array | null = null;
+      let bodyLen = 0;
+      let bodyPos = 0;
+
+      while (this.usbRunning) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        let off = 0;
+        while (off < value.length) {
+          if (body) {
+            const n = Math.min(bodyLen - bodyPos, value.length - off);
+            body.set(value.subarray(off, off + n), bodyPos);
+            bodyPos += n;
+            off += n;
+            if (bodyPos === bodyLen) {
+              if (this.pendingJpeg) this.dropCount++;
+              this.pendingJpeg = body;
+              this.pendingAt = performance.now();
+              this.recvCount++;
+              this.recvBytes += bodyLen;
+              body = null;
+            }
+            continue;
+          }
+          const b = value[off++];
+          if (hdrLen < hdr.length) hdr[hdrLen++] = b;
+          if (
+            hdrLen >= 4 &&
+            hdr[hdrLen - 4] === 13 && hdr[hdrLen - 3] === 10 &&
+            hdr[hdrLen - 2] === 13 && hdr[hdrLen - 1] === 10
+          ) {
+            const m = /Content-Length:\s*(\d+)/i.exec(decoder.decode(hdr.subarray(0, hdrLen)));
+            hdrLen = 0;
+            if (m) {
+              bodyLen = Number(m[1]);
+              bodyPos = 0;
+              body = new Uint8Array(bodyLen);
+            }
+          }
+        }
+      }
+    } catch {
+      /* abort ou coupure : traité ci-dessous */
+    }
+    if (this.usbRunning && this.abort === abort) {
+      await new Promise(r => setTimeout(r, 500));
+      if (this.usbRunning && this.abort === abort) void this.readStream();
+    }
+  }
+
+  private async decodeLoop(): Promise<void> {
+    let lastStatusCheck = 0;
+    while (this.usbRunning) {
+      if (this.paused) {
+        this.pendingJpeg = null;
+        await new Promise(r => setTimeout(r, 100));
+        continue;
+      }
+      const jpeg = this.pendingJpeg;
+      if (!jpeg || !this.ctx || !this.canvasEl) {
+        // Pas d'image : on surveille l'état de l'appareil (live view arrêté
+        // après 3 échecs → l'erreur traduite s'affiche à l'invité).
+        const now = performance.now();
+        if (now - lastStatusCheck > 2000 && !this.busy()) {
+          lastStatusCheck = now;
+          const st = await this.refreshStatus();
+          // Appareil éteint puis rallumé (veille, coupure) : le secours USB
+          // venait sans doute de là → on retente le HDMI.
+          if (st && !st.connected) this.sawAbsent = true;
+          else if (st?.connected && this.sawAbsent) {
+            this.sawAbsent = false;
+            console.log('[camera] appareil revenu : nouvel essai HDMI');
+            void this.useSource('hdmi');
+            break;
+          }
+          if (st && !st.live && st.lastError && !this.ready()) {
+            this.error.set(`${st.lastError.message} — ${st.lastError.hint}`);
+          }
+        }
+        await new Promise(r => requestAnimationFrame(() => r(null)));
+        continue;
+      }
+      const receivedAt = this.pendingAt;
+      this.pendingJpeg = null;
+      try {
+        const t0 = performance.now();
+        const bmp = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+        if (!this.usbRunning || !this.canvasEl || !this.ctx) { bmp.close(); break; }
+        const c = this.canvasEl;
+        if (c.width !== bmp.width || c.height !== bmp.height) {
+          c.width = bmp.width;
+          c.height = bmp.height;
+        }
+        this.ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        const t1 = performance.now();
+        this.decodeMsTotal += t1 - t0;
+        this.lagMsTotal += t1 - receivedAt;
+        this.paintCount++;
+        if (!this.ready()) this.ready.set(true);
+        if (this.error()) this.error.set(null);
+      } catch {
+        /* image tronquée : on passe à la suivante */
       }
     }
-
-    // 2) Fallback par ordre d'énumération : cam0 = wide, cam1 = 64MP.
-    if (!this.deviceIds.has('normal') && cams[1]) {
-      this.deviceIds.set('normal', cams[1].deviceId);
-      console.log(`[CameraService] normal → "${cams[1].label || 'index 1'}" (fallback ordre)`);
-    }
-    if (!this.deviceIds.has('wide') && cams[0]) {
-      this.deviceIds.set('wide', cams[0].deviceId);
-      console.log(`[CameraService] wide → "${cams[0].label || 'index 0'}" (fallback ordre)`);
-    }
-
-    this.devicesResolved = true;
   }
 
-  private async doStop(): Promise<void> {
-    const hadStream = !!this.stream;
-    if (this.stream) {
-      this.stream.getTracks().forEach(t => t.stop());
-      this.stream = null;
-    }
-    if (this.videoEl) {
-      this.videoEl.srcObject = null;
-      this.videoEl = null;
-    }
+  // ── Statistiques ───────────────────────────────────────────────────────────
+  private startStats(): void {
+    this.stopStats();
+    this.statsTimer = setInterval(() => {
+      const paint = this.paintCount || 1;
+      this.stats.set({
+        recvFps: this.recvCount,
+        paintFps: this.paintCount,
+        dropFps: this.dropCount,
+        koPerFrame: this.recvCount ? this.recvBytes / this.recvCount / 1024 : 0,
+        mbPerSec: this.recvBytes / 1024 / 1024,
+        decodeMs: this.decodeMsTotal / paint,
+        lagMs: this.lagMsTotal / paint,
+      });
+      this.recvCount = this.recvBytes = this.paintCount = this.dropCount = 0;
+      this.decodeMsTotal = this.lagMsTotal = 0;
+    }, 1000);
+  }
+
+  private stopStats(): void {
+    if (this.statsTimer) clearInterval(this.statsTimer);
+    this.statsTimer = null;
+  }
+
+  async stop(): Promise<void> {
+    this.active = false;
+    this.stopStats();
+    this.stats.set(null);
+    this.stopHdmi();
+    this.stopUsb();
+    this.canvasEl = null;
+    this.ctx = null;
+    this.videoEl = null;
     this.ready.set(false);
-
-    // L'Arducam 64MP (UVC) a besoin d'un court instant pour se libérer après
-    // l'arrêt de la piste ; la rouvrir immédiatement renvoie sinon un flux
-    // noir. On ne paie ce délai que si une caméra était réellement active.
-    if (hadStream) await new Promise(r => setTimeout(r, 250));
+    await this.bridge?.cameraStop();
   }
 
-  // Capture frame from video to ImageData via canvas
-  captureFrame(zoom: number = 1): HTMLCanvasElement | null {
-    const video = this.videoEl;
-    if (!video || !this.ready()) return null;
-
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-
-    // Région source (recadrage centré pour le zoom). On dimensionne le canvas
-    // à la taille native de la zone capturée pour éviter tout sur-échantillonnage.
-    const sw = vw / zoom;
-    const sh = vh / zoom;
-    const sx = (vw - sw) / 2;
-    const sy = (vh - sh) / 2;
-
+  // ── Prise de vue ───────────────────────────────────────────────────────────
+  /**
+   * Copie une zone de la source dans un canvas neuf, à l'endroit (aucun
+   * miroir, aucune rotation).
+   */
+  private orient(src: CanvasImageSource, sx: number, sy: number, w: number, h: number): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(sw);
-    canvas.height = Math.round(sh);
+    canvas.width = w;
+    canvas.height = h;
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-
-    // On retourne la photo comme l'aperçu (seul 180° est géré : cas des caméras
-    // montées à l'envers ; un 90°/270° changerait les dimensions du canvas).
-    // NB : la photo n'est PAS mise en miroir (contrairement à l'aperçu selfie).
-    if (this.rotationDeg() === 180) {
-      ctx.translate(canvas.width, canvas.height);
-      ctx.rotate(Math.PI);
-    }
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-
+    ctx.drawImage(src, sx, sy, w, h, 0, 0, w, h);
     return canvas;
+  }
+
+  /** Photo de secours : image courante de l'aperçu (HDMI : centre 3:2). */
+  captureFrame(): HTMLCanvasElement | null {
+    if (!this.ready()) return null;
+    if (this.source() === 'hdmi') {
+      const v = this.videoEl;
+      if (!v || !v.videoWidth || !v.videoHeight) return null;
+      const w = v.videoWidth;
+      const h = v.videoHeight;
+      const cw = w / h > 1.52 ? Math.round(h * 1.5) : w;
+      return this.orient(v, (w - cw) >> 1, 0, cw, h);
+    }
+    const c = this.canvasEl;
+    if (!c || !c.width || !c.height) return null;
+    return this.orient(c, 0, 0, c.width, c.height);
+  }
+
+  /**
+   * Déclenche l'appareil. Toujours une image en retour si l'aperçu tourne :
+   * la vraie photo 24 MP, ou à défaut la photo de secours avec l'erreur.
+   * La photo de secours est figée AVANT le déclenchement (l'aperçu noircit à
+   * l'obturation, et le live view USB de secours est suspendu pendant la prise).
+   */
+  async shoot(): Promise<ShotResult | null> {
+    const t0 = performance.now();
+    const fallbackFrame = this.captureFrame();
+    const bridge = this.bridge;
+    this.busy.set(true);
+    try {
+      if (!bridge) throw new Error('Pont Electron absent');
+      const r = await bridge.cameraCapture().finally(() => this.markCameraDone());
+      if (r.ok) {
+        const bmp = await createImageBitmap(new Blob([r.jpeg as BlobPart], { type: 'image/jpeg' }));
+        const source = this.orient(bmp, 0, 0, bmp.width, bmp.height);
+        bmp.close();
+        return { source, fallback: false, error: null, ms: performance.now() - t0 };
+      }
+      if (!fallbackFrame) return null;
+      return { source: fallbackFrame, fallback: true, error: r.error, ms: performance.now() - t0 };
+    } catch (e) {
+      if (!fallbackFrame) return null;
+      const msg = e instanceof Error ? e.message : String(e);
+      return {
+        source: fallbackFrame, fallback: true, ms: performance.now() - t0,
+        error: { code: 'other', message: 'Erreur appareil photo', hint: msg },
+      };
+    } finally {
+      this.markShutter();
+      this.markCameraDone(); // pont absent : ne pas faire attendre le flash
+      this.busy.set(false);
+      void this.refreshStatus();
+    }
+  }
+
+  /** Photo test (admin) : déclenche, renvoie une URL d'aperçu, n'enregistre rien. */
+  async testCapture(): Promise<{
+    ok: boolean; ms: number; width: number; height: number;
+    url: string | null; error: CameraError | null;
+  }> {
+    const bridge = this.bridge;
+    if (!bridge) {
+      return { ok: false, ms: 0, width: 0, height: 0, url: null,
+        error: { code: 'other', message: 'Pont Electron absent', hint: 'Lancer via electron/run.sh' } };
+    }
+    this.busy.set(true);
+    try {
+      const r = await bridge.cameraCapture();
+      if (!r.ok) return { ok: false, ms: 0, width: 0, height: 0, url: null, error: r.error };
+      const blob = new Blob([r.jpeg as BlobPart], { type: 'image/jpeg' });
+      const bmp = await createImageBitmap(blob);
+      const out = { ok: true, ms: r.ms, width: bmp.width, height: bmp.height,
+        url: URL.createObjectURL(blob), error: null };
+      bmp.close();
+      return out;
+    } finally {
+      this.markShutter();
+      this.busy.set(false);
+    }
   }
 }

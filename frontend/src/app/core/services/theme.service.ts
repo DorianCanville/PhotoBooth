@@ -29,6 +29,7 @@ export interface ThemeTokens {
   shutterCore: string;
   shadow: string;
   glass: string;
+  glassBlur: string;
   labelTransform: string;
   labelTracking: string;
   labelWeight: number;
@@ -59,8 +60,15 @@ const THEMES: Record<ThemeName, ThemeTokens> = {
     shutterCore: '#d4a574',
     labelTransform: 'uppercase', labelTracking: '0.14em', labelWeight: 500,
     shadow:    '0 12px 40px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.06) inset',
-    // Fond plus opaque en remplacement du flou (backdrop-filter retiré : coût GPU sur le Pi).
-    glass:     'rgba(20,20,22,0.86)',
+    // Panneaux « verre ». glassBlur DOIT rester 'none' : ces panneaux sont posés
+    // AU-DESSUS de l'aperçu caméra, et un backdrop-filter oblige le compositeur
+    // à refaire un flou gaussien de toute la zone à chaque image du flux (60/s).
+    // Mesuré le 2026-09-06 : c'est la cause du lag de la borne (17 Hz au lieu de
+    // 45). Le fond est opacifié pour rester lisible sans flou.
+    // ⚠️ Ces valeurs sont posées en style INLINE sur <html> et écrasent donc le
+    // :root de styles.scss — corriger le SCSS seul est SANS EFFET.
+    glass:     'rgba(20,20,22,0.78)',
+    glassBlur: 'none',
   },
 };
 
@@ -98,6 +106,7 @@ export class ThemeService {
     r.style.setProperty('--pb-shutter-core',  t.shutterCore);
     r.style.setProperty('--pb-shadow',        t.shadow);
     r.style.setProperty('--pb-glass',         t.glass);
+    r.style.setProperty('--pb-glass-blur',    t.glassBlur);
     r.style.setProperty('--pb-font-display',  t.fontDisplay);
     r.style.setProperty('--pb-font-ui',       t.fontUI);
     r.style.setProperty('--pb-font-mono',     t.fontMono);

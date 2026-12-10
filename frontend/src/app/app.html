@@ -13,7 +13,6 @@
     <app-gallery
       [open]="showGallery()"
       (close)="showGallery.set(false)"
-      (edit)="openEditor($event)"
       (photosChanged)="onPhotosChanged($event)"
     ></app-gallery>
 
@@ -22,14 +21,6 @@
       <app-admin (close)="showAdmin.set(false)"></app-admin>
     }
 
-    <!-- Photo editor fullscreen -->
-    @if (editingPhoto()) {
-      <app-photo-editor
-        [photo]="editingPhoto()!"
-        (close)="editingPhoto.set(null)"
-        (saved)="photoCount.set(photoCount() + 1)"
-      ></app-photo-editor>
-    }
 
   </div>
 </div>

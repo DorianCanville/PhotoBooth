@@ -20,7 +20,8 @@
 git fetch origin
 git checkout CANON
 git pull origin CANON
-npm install --prefix backend && npm install --prefix frontend
+npm install --prefix frontend && npm install --prefix electron
+npm run build && ./electron/run.sh
 ```
 
 Commits de la branche (du plus ancien au plus récent) :
@@ -120,9 +121,35 @@ timeout 5 gphoto2 --capture-movie --stdout > /tmp/live.mjpg; ls -l /tmp/live.mjp
 
 ## 7. Retour du Pi (à remplir par le Claude du Pi)
 
-> Ajouter ici, daté : sorties clés (`lpstat -v`, version Gutenprint, résultat
-> des tests d'impression), fps mesurés, cases de recette cochées/échouées.
-> Toute modification de code → entrée dans `JOURNAL.md`. Commit sur `CANON`,
-> puis `git push origin CANON` **seulement si l'utilisateur le demande**.
+### 2026-11-28 — fusion `main` → `CANON` et passage au Canon (Claude du Pi)
 
-- _(vide)_
+**Ce qui change par rapport aux §1 à §5 ci-dessus** (écrits avant la fusion) :
+- La branche CANON partait d'avant le passage à **Electron** de `main`. Elle
+  contient maintenant les deux : architecture Electron/IPC de `main` (backend
+  Express et `photobooth/` **supprimés**) et apports de CANON portés dedans
+  (JSON atomiques, sauvegarde binaire, miniatures, revue agrandie, galerie plein
+  écran, surveillance d'impression, polices locales, `?fps=1`).
+- **Plus de `npm run start:prod` ni de Chromium en kiosque** : `npm run build`
+  puis `./electron/run.sh` (voir INSTALL.md §3). Le §3 ci-dessus est caduc.
+- **§12 Canon validée par l'utilisateur et implémentée (phase A)** — devenue
+  §13 dans SPECIFICATION.md (le §12 décrit Electron). Caméras CSI supprimées.
+- Format **3:2** (et non 4:3) : décision de `main`, natif Canon et tirage 10×15.
+- Photo **en miroir** comme l'aperçu → le « problème connu » du §4 est réglé.
+
+**Matériel constaté** : `lsusb` voit `04a9:32f8 Canon Digital Camera` (R10) et
+`04a9:3302 SELPHY CP1500`. `gphoto2` **pas installé** au moment de la fusion ;
+`gvfs-gphoto2-volume-monitor` **actif** (va verrouiller l'appareil).
+
+**Tests sur le matériel (2026-11-28, après installation de gphoto2)** :
+- [x] Live view 960×640 à 30 img/s, en miroir, cadre 3:2 ; interface 55-61 fps
+- [x] Photo simple : 4000×2667, ~1,2 s, « Développement… » affiché, live view relancé
+- [x] Rafale ×4 : 4 vraies photos, grille 2×2
+- [x] « Garder » : décorée + brute + miniature, metadata.json valide
+- [x] Photo de secours + message (vu avant le passage en mode Immediate)
+- [x] Sans carte SD : OK (capture en RAM)
+- [ ] Appareil éteint puis rallumé pendant que la borne tourne (reprise auto)
+- [ ] Décos : même position à l'écran et sur la photo
+- [x] **Imprimante réparée** : Gutenprint 5.3.5 compilé, file sur `gutenprint53+usb://`,
+      2 tirages d'affilée sans redémarrage (voir INSTALL.md §1)
+- [ ] Impression depuis la borne (« Garder & imprimer », galerie)
+- [x] Raccourci Bureau `PhotoBooth.desktop` : lance toujours la borne

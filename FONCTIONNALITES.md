@@ -1,6 +1,6 @@
 # État des lieux des fonctionnalités — PhotoBooth
 
-> Photographie de l'existant au **2026-11-28** (mise à jour). À mettre à jour à chaque
+> Photographie de l'existant au **2026-11-28** (fusion `main` → `CANON`, passage au Canon EOS R10). À mettre à jour à chaque
 > ajout/retrait/changement de comportement (voir [`CLAUDE.md`](CLAUDE.md)).
 > Légende statut : ✅ fonctionne · ⚠️ fonctionne avec réserve / fragile · 🐞 anomalie connue.
 
@@ -8,75 +8,91 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Aperçu caméra live | ✅ | Flux unique, résolution fixe par objectif. Aperçu dans un **cadre 4:3 centré** (bandes noires, WYSIWYG) : le grand-angle 16:9 est affiché rogné au centre 4:3, comme la photo. Le calque de décos épouse ce cadre. |
-| Choix d'objectif `normal` / `wide` | ✅ | `normal` = 64MP Arducam (par défaut) · `wide` = imx708. Détection par libellé puis par ordre d'énumération. Changements sérialisés ; ignorés si même objectif ou flux en (ré)ouverture. |
-| Orientation par objectif | ✅ | Rotation 0/180° **configurable en admin** (`lensRotation`), défaut normal=180 / wide=0. Aperçu + capture. |
+| Aperçu caméra live | ✅ *(testé le 2026-12-06 : 60 i/s en 1080p)* | **Canon EOS R10 → sortie HDMI → boîtier de capture Guermok (UVC, USB 3.0)**, lu par **`getUserMedia` dans un `<video>`** 1920×1080 @ 60, `object-fit: cover` dans le cadre 3:2 (centre 3:2 du 16:9 du R10). MJPEG par défaut ; YUYV non compressé en option (`PB_YUYV=1` : +46 % de détail, ~52 i/s, mais réinitialisations USB du boîtier constatées). Boîtier absent/réinitialisé : nouvel essai chaque seconde pendant 10 s avant le secours USB. **Aperçu plein écran ou carte exacte** (réglage admin « Aperçu plein écran », défaut oui ; toujours carte exacte en mode admin pour placer la déco). **Cadre plein écran** (2026-12-10) : 1920×1280, plus de bandes noires, ~8 % haut/bas hors écran mais imprimés. Masqué (« Connexion… ») tant qu'aucune image valide n'est arrivée (~5 s de calage). **Secours** : 25 s sans image HDMI ou boîtier absent → live view USB `gphoto2` dans un `<canvas>` + pastille « ⚠ Aperçu USB ». Cadre 3:2 entre les barres, jamais recouvert, partagé avec le calque de décos (WYSIWYG). Aucun miroir. AF continu de l'appareil activé automatiquement. |
+| Déclenchement réel | ✅ *(à tester dans la borne)* | Fin du décompte (« 0 ») → déclenchement USB `eosremoterelease=Immediate` (24 MP, timeout 10 s). Aperçu HDMI **non coupé** (noir ~0,25 s à l'obturation) ; en secours USB, live view suspendu puis relancé. Indicateur « Développement… ». |
+| Photo de secours | ✅ *(à tester)* | Si l'appareil échoue : photo depuis la dernière image de l'aperçu + message traduit (« Appareil occupé », « ne répond pas »…, spéc §13.5) affiché en revue. |
+| Orientation | ✅ | **Rotation retirée** (2026-12-10) : appareil toujours à l'endroit. **Aucun miroir** (2026-12-06) : aperçu et photo à l'endroit. **Zoom de recadrage retiré** (2026-12-10) : image entière (le bandeau « Pas de carte » du R10 n'est plus masqué → carte SD dans l'appareil). |
+| ~~Choix d'objectif / caméras CSI~~ | 🗑️ | Retiré le 2026-11-28 (Arducam 64MP + imx708, `rpicam-vid`, calibration AF). |
 | Minuteur 3 / 5 / 10 s | ✅ | Bips de décompte (`AudioService`). 15 s retiré (spéc §4). |
-| Mode rafale (burst) | ✅ | 4 photos, intervalle ~2 s, mini-décompte entre les prises. |
+| Mode rafale = **photomaton** | ✅ *(2026-12-10)* | 4 photos, intervalle ~2 s, mini-décompte entre les prises, **sans décoration** (bouton et calque masqués). Assemblées en **une carte 2×2** (`composeMontage`) : fond blanc, marges 3 mm, 2,5 mm entre les photos, coins arrondis 2 mm, grille calculée dans la zone visible de la carte. Chaque prise réduite aussitôt à sa case (1760×1155). Galerie / impression : une seule photo ; export : montage dans `avec-deco/`, 4 originaux dans `sans-deco/` (`-1` à `-4`). |
 | Filtres | ❌ | Retirés (décision commanditaire) — plus de sélecteur ni de traitement. |
-| Flash visuel + son d'obturateur | ✅ | Overlay blanc + `shutterClick()`. |
+| Flash visuel + son d'obturateur | ✅ | Écran **blanc dès l'ordre de déclenchement (fin du décompte), tenu jusqu'à l'arrivée de la photo** (0,8 s min, 3 s max, + 250 ms ; ~2,2-2,9 s mesurés), puis fondu 0,3 s : cache les infos que le R10 incruste sur le HDMI pendant la prise (2026-12-10). Son d'obturateur à l'obturation (0,7 s). |
 | Écran de revue (review) avant sauvegarde | ✅ | Aperçu du résultat avant de garder. |
 | Garder / reprendre | ✅ | « Garder » sauvegarde toutes les photos ; « Refaire » repart en aperçu. Boutons verrouillés pendant l'enregistrement (anti double-tap). |
-| Revue après capture | ✅ | Photo 4:3 la plus grande possible (unités cq, sans défilement). Rafale : grille 2×2 ; toucher une photo l'agrandit, « Retour » revient à la grille ; les boutons s'appliquent aux 4. |
-| Garder & imprimer | ✅ | Sauvegarde puis imprime la version décorée de chaque photo (1 copie). Si l'impression échoue, la photo reste enregistrée et un message s'affiche. |
-| Double export deco + brut + miniature | ✅ | À la sauvegarde : `<id>.jpg` (avec décorations), `<id>_raw.jpg` (sans) et `<id>_thumb.jpg` (miniature 480×360). Encodage `toBlob` asynchrone, envoi multipart. |
+| Revue après capture | ✅ *(2026-12-10)* | **Carte exacte** : ratio 148×100, bords perdus du tirage retirés (93,38 % × 94,64 % du fichier, valeurs calculées) — ce qui sort sur le papier, photomaton compris. Une seule image (plus de grille 2×2 ni de zoom). |
+| Garder & imprimer | ✅ | Sauvegarde puis imprime la version décorée de chaque photo (1 copie) ; s'arrête au premier refus de l'imprimante avec le message CUPS réel. La photo reste enregistrée. |
+| Dossier photos par journée | ✅ *(2026-12-10)* | Copie de chaque photo gardée dans `~/Desktop/Photos PhotoBooth/<AAAA-MM-JJ>/avec-deco/` et `…/sans-deco/`, journée **de midi à midi** (soirée + lendemain matin ensemble). Nom `AAAA-MM-JJ_HHhMMmSS.jpg` (`_2`, `_3`… en rafale). Indépendant de la galerie (supprimer en galerie ne retire pas la copie). Photos antérieures au 2026-12-10 non copiées. |
+| Démarrage automatique | ✅ *(2026-12-10)* | Lancée à l'ouverture de session (autologin) par `~/.config/autostart/photobooth.desktop`, 8 s après ; journal `~/.cache/photobooth.log`. Instance unique : une 2e (icône du bureau) se ferme et remet la 1re au premier plan. |
+| Double export deco + brut + miniature | ✅ | `<id>.jpg` (décorée), `<id>_raw.jpg` (brute), `<id>_thumb.jpg` (miniature 480×320 de la décorée), `<id>_thumbraw.jpg` (miniature du brut). Miniatures manquantes des anciennes photos générées en tâche de fond (`ThumbnailService`). **3:2**, jusqu'à 4000×2667 depuis le Canon. Encodage `toBlob` asynchrone, envoi en **binaire par IPC** (sans base64). |
 
-## 2. Décorations (`decoration-*`, `DecorationService`, `CompositingService`)
+## 2. Décoration officielle (`decoration-layer`, `DecorationService`, `CompositingService`)
+
+> Refonte du 2026-12-10 (spéc §6) : **plus aucun sticker**, une seule décoration.
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Stickers personnalisés | ✅ | Import image, placement (x, y, échelle, rotation), persistés dans `settings.json`. |
-| Textes enregistrés | ✅ | Objets riches : police, graisse, couleur, fond. Migration depuis ancien format `string[]`. |
-| Couche de manipulation tactile | ✅ | `decoration-layer.component` : déplacer / pivoter / redimensionner. |
-| Décoration « officielle » | ✅ | Sticker/texte/image imposé sur toutes les photos, activable, position verrouillable. Protégée par PIN. |
-| Verrouillage de position (admin) | ✅ | Une déco peut être figée (non déplaçable/supprimable par l'utilisateur). |
+| Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Admin → onglet **Décoration** : ajouter, supprimer chacune). Chacune placée / tournée / agrandie séparément en la faisant glisser sur l'aperçu en mode admin (enregistré au relâcher). `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
+| Obligatoires / facultatives | ✅ | **Une seule règle pour toutes** : réglage admin « Obligatoires » (`officialDecoMandatory`). Oui : toujours affichées, pas de bouton invité. Non : bouton rond icône seule (✦) à gauche de la barre du bas, affiche/retire **toutes** les décos ; revient à « affichées » après chaque prise. Jamais en rafale ×4. |
+| Visible pendant le décompte | ✅ | L'invité pose avec ; masquée en revue seulement. Sur la photo si affichée au déclenchement. |
+| ~~Stickers / textes / verrouillage~~ | 🗑️ | Retirés (2026-12-10 : stickers, sélecteur, placement admin ; textes avant). `customStickers` de `settings.json` ignoré. |
 
 ## 3. Galerie (`features/gallery`)
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Liste des photos | ✅ | Galerie PLEIN ÉCRAN (fondu/translation), en-tête sur une ligne (titre, compteurs, onglets, fermer), grille `auto-fill minmax(280px,1fr)` de tuiles 4:3 uniformes (div à ratio explicite + img absolue `cover`), miniatures, chargement paresseux. |
+| Liste des photos | ✅ | Galerie PLEIN ÉCRAN (fondu/translation), en-tête sur une ligne (titre, compteurs, onglets, fermer), grille `auto-fill minmax(280px,1fr)` de tuiles 4:3 uniformes (div à ratio explicite + img absolue `cover`), miniatures 480×320 dans les **deux** onglets (jamais le JPEG plein dans la grille), chargement paresseux. Peinture de l'aperçu caméra suspendue tant que la galerie est ouverte (fluidité du défilement). |
 | Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
 | Suppression | ✅ | Supprime fichiers + métadonnées. |
 | Compteur de photos (badge) | ✅ | Synchronisé avec la capture. |
-| Impression | ✅ | Chemin partagé (`backend/src/config.ts`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi déclenchable depuis l'écran de revue (« Garder & imprimer »). |
-| Fiabilité impression | ✅ | Avant chaque job : `lpstat` ; si la file CUPS est arrêtée/n'accepte plus, `cupsenable`/`cupsaccept` automatiques (erreur claire si droits insuffisants). L'id du job est renvoyé. `GET /api/print/status` + `POST /api/print/reset`. Après impression, le front surveille la file ~60 s et affiche « Imprimante arrêtée : … » ou « N impressions en attente ». Admin : bloc « Imprimante » + « Débloquer la file ». Installation Pi : voir `INSTALL.md`. |
+| Impression | ✅ | `PHOTOS_DIR` unique (`electron/main.js`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |
+| Fiabilité impression | ✅ | `electron/printer.js` : vérifie l'état avant d'empiler, déduplique, suit le travail jusqu'à sa sortie réelle (`printed` seulement à ce moment). Bandeau d'état en galerie, surveillance après envoi (`PrintWatchService`), onglet Imprimante en admin (vider / réactiver). |
 
-## 4. Éditeur photo (`features/editor`)
+## 4. ~~Éditeur photo~~
 
-| Fonction | Statut | Détails |
-|---|---|---|
-| Ré-édition d'une photo existante | ✅ | Repart de l'image brute (`_raw`), ré-applique les décorations. |
-| Ajout de décorations | ✅ | Réutilise `decoration-layer` + `decoration-picker`. |
+🗑️ Retiré le 2026-12-10 avec les stickers (il ne servait qu'à en ajouter) ; plus de bouton « Éditer » en galerie.
 
 ## 5. Administration (`features/admin`, `pin-modal`)
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Verrouillage par PIN | ✅ | PIN par défaut `1234`, stocké dans `settings.json`. |
+| Verrouillage par PIN | ✅ | **Un seul code** (2026-12-06) : « 🔒 Admin » → PIN → mode admin + « ⚙ Réglages » sans second code. PIN par défaut `1234`, stocké dans `settings.json`, jamais affiché aux invités. |
 | Thème | ✅ | `studio` uniquement (tokens CSS appliqués à la racine). Festif/Minimal et le sélecteur retirés (spéc §7). |
 | Couleur d'accent personnalisée | ✅ | `accentOverride`. |
-| Taille des boutons | ✅ | `buttonSize` → `--pb-btn-scale`. |
-| Gestion stickers / textes / déco officielle | ✅ | Onglets dédiés. |
+| Décorations officielles | ✅ | Onglet « Décoration » (2026-12-10) : « Obligatoires » oui/non, liste des images sur damier avec « Supprimer », « + Ajouter une image ». Remplace l'onglet « Stickers » et `official-editor`. |
 
-## 6. Backend (`backend/src`)
+## 6. Backend
 
-| Endpoint | Statut | Détails |
+**Supprimé le 2026-09-06.** Le backend Express (`backend/`) n'était plus utilisé
+depuis le passage à Electron : toute la logique vit dans le processus principal
+(§6bis). Les maquettes `photobooth/*.jsx` ont également été supprimées.
+
+## 6bis. Application de bureau Electron (`electron/`)
+
+| Fonction | Statut | Détails |
 |---|---|---|
-| `GET /api/photos` | ✅ | Liste des métadonnées. |
-| `POST /api/photos` | ✅ | Multipart (`deco`, `raw`, `thumb`) via `multer` ; écriture atomique. |
-| `GET /api/photos/:id/file` | ✅ | Fichier d'une photo. |
-| `DELETE /api/photos/:id` | ✅ | Supprime fichiers + métadonnées. |
-| `GET/PUT /api/settings` | ✅ | Lecture/écriture `settings.json` (merge avec défauts). |
-| `POST /api/print` | ✅ | `lp -d <PRINTER_NAME> -n 1` ; marque `printed` après relecture des métadonnées. |
-| Service du build Angular en prod | ✅ | Sert `frontend/dist/frontend/browser` si présent. Lancement : `npm run start:prod` (build prod + backend). |
-| Persistance JSON | ✅ | `metadata.json` / `settings.json` : écriture atomique (`.tmp`+rename), copie `.corrupt-<date>` si illisible (`backend/src/jsonStore.ts`). |
+| Empaquetage bureau | ✅ | App Electron autonome (`electron/main.js`). Build Angular servi via protocole `app://`, fichiers photo via `pbphoto://`. Fenêtre plein écran, Échap pour quitter. |
+| Logique en IPC | ✅ | `ipcMain.handle` : `photos:list/save/delete`, `settings:get/put`, `print`, `printer:status/cancelAll/reset`, `camera:status/start/stop/capture`. **Seule voie d'accès** (backend Express supprimé). |
+| Appareil Canon dans Electron | ✅ | `electron/camera.js` : photo USB (gphoto2) et live view USB de secours ; aucun processus d'aperçu en HDMI (le renderer lit le boîtier). Un seul `gphoto2` à la fois, 3 échecs de live view → arrêt + erreur (pas de boucle). Onglet admin « Appareil photo » (état, source de l'aperçu, « Revenir au HDMI », dernière erreur, Photo test). |
+| Persistance JSON | ✅ | `metadata.json` / `settings.json` : écriture atomique (`.tmp`+rename), copie `.corrupt-<date>` si illisible. |
+| Données | ✅ | `PHOTOS_DIR` (Application/) et `PhotoBooth/settings.json` → photos & réglages existants conservés. |
+| Raccourci Bureau | ✅ | `~/Desktop/PhotoBooth.desktop` → `electron/run.sh`. |
+| Fluidité de l'aperçu | ✅ | 60 i/s affichées en HDMI (mesuré le 2026-12-06, `PB_FPS=1`). Secours USB limité par l'appareil. |
+
+## 6ter. Banc d'essai caméras (`banc-cameras/`, hors projet)
+
+Mini-projet Electron conçu pour les caméras **CSI** (rpicam-vid) — n'est plus
+représentatif depuis le passage au Canon. Reste utile pour la méthode de mesure
+(cadence réellement présentée à l'écran).
 
 ## 7. Points de fragilité transverses
 
 - **Pipeline caméra CSI** : voir mémoire `camera-csi-pipeline`. Toute manipulation
-  de résolution/flux peut figer la caméra jusqu'au reboot.
-- **Chemins de stockage** : source unique `backend/src/config.ts` (l'ancienne divergence `photos.ts`/`print.ts` est résolue).
-- **Performance (Pi)** : plus de `backdrop-filter` ; calque de décos en rAF ; mesure possible avec `?fps=1` (compteur FPS en haut à gauche).
-- **Polices** : auto-hébergées (`@fontsource`), fonctionne hors-ligne ; API en chemin relatif `/api` (proxy dev `frontend/proxy.conf.json`).
+  de résolution/flux peut figer la caméra jusqu'au reboot *(historique CSI)*.
+- **Appareil Canon** : `gphoto2` requis (`sudo apt install gphoto2`) ; l'auto-montage
+  `gvfs-gphoto2-volume-monitor` verrouille l'appareil (« Appareil occupé ») → à masquer.
+- **Pas de dev navigateur** : l'app ne tourne que via `electron/run.sh`.
+- **Effets CSS au-dessus de l'aperçu** : tout `backdrop-filter` posé sur le flux
+  effondre la cadence (cause du lag historique, corrigée le 2026-09-06).
+- **Performance (Pi)** : calque de décos en rAF ; mesure possible avec `?fps=1`.
+- **Polices** : auto-hébergées (`@fontsource`), fonctionne hors-ligne.
 - **Pas de tests automatisés** : aucune couverture de test à ce jour.

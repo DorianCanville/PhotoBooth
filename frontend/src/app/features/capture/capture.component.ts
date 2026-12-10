@@ -1,18 +1,16 @@
 import {
   Component, AfterViewInit, OnDestroy,
-  ViewChild, ElementRef, signal, inject, output, input
+  ViewChild, ElementRef, signal, computed, inject, output, input
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CameraService, LensMode } from '../../core/services/camera.service';
+import { CameraService, ShotResult } from '../../core/services/camera.service';
 import { AudioService } from '../../core/services/audio.service';
 import { CompositingService, ComposedPhoto } from '../../core/services/compositing.service';
 import { PrintWatchService } from '../../core/services/print-watch.service';
-import { StorageService, Photo } from '../../core/services/storage.service';
-import { DecorationService, OfficialDeco, CustomSticker } from '../../core/services/decoration.service';
+import { StorageService, Photo, CameraError } from '../../core/services/storage.service';
+import { DecorationService } from '../../core/services/decoration.service';
 import { DecorationLayerComponent } from './decoration-layer.component';
-import { DecorationPickerComponent } from './decoration-picker.component';
 import { PinModalComponent } from './pin-modal.component';
-import { OfficialEditorComponent } from './official-editor.component';
 
 export type CaptureMode = 'single' | 'burst';
 
@@ -27,18 +25,21 @@ interface CapturedItem {
 
 const TIMER_PRESETS = [3, 5, 10];
 const BURST_COUNT = 4;
-const BURST_INTERVAL_MS = 2000;
-const LENS_ZOOM: Record<LensMode, number> = { normal: 1, wide: 1 };
+// Flash (spéc §4) : blanc tenu jusqu’à l’arrivée de la photo, borné.
+const FLASH_MIN_MS = 800;
+const FLASH_MAX_MS = 3000;
+const FLASH_TAIL_MS = 250;
 
 @Component({
   selector: 'app-capture',
   standalone: true,
-  imports: [CommonModule, DecorationLayerComponent, DecorationPickerComponent, PinModalComponent, OfficialEditorComponent],
+  imports: [CommonModule, DecorationLayerComponent, PinModalComponent],
   templateUrl: './capture.component.html',
   styleUrl: './capture.component.scss',
 })
 export class CaptureComponent implements AfterViewInit, OnDestroy {
-  @ViewChild('videoEl') videoElRef!: ElementRef<HTMLVideoElement>;
+  @ViewChild('videoEl') videoElRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('hdmiEl') hdmiElRef!: ElementRef<HTMLVideoElement>;
 
   camera = inject(CameraService);
   audio = inject(AudioService);
@@ -56,29 +57,32 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   photosSaved = output<number>();
 
   readonly timerPresets = TIMER_PRESETS;
-  readonly lensModes: LensMode[] = ['normal', 'wide'];
   readonly captureModes: CaptureMode[] = ['single', 'burst'];
   readonly burstDots = [0, 1, 2, 3];
 
-  lens = signal<LensMode>('normal');
   captureMode = signal<CaptureMode>('single');
+  /** Déco officielle possible ? Jamais en rafale ×4 (photomaton, spéc §4) —
+   *  sauf en mode admin, pour pouvoir la placer. */
+  readonly decoAllowed = computed(() =>
+    this.captureMode() === 'single' || this.decoService.adminUnlocked());
+  /** Aperçu en carte exacte (spéc §1.1) : réglage, ou mode admin (placement de la déco). */
+  readonly exactPreview = computed(() =>
+    !this.camera.fullScreenPreview() || this.decoService.adminUnlocked());
   timerSeconds = signal(5);
-  controlsCollapsed = signal(false);
+  /** Échec du déclenchement Canon : la revue montre la photo de secours (prise
+   *  depuis l'aperçu) et ce message reste visible jusqu'à fermeture (§12.5). */
+  shotError = signal<CameraError | null>(null);
 
   phase = signal<'preview' | 'countdown' | 'capturing' | 'review'>('preview');
   countdownN = signal(0);
   burstIdx = signal(0);
-  showFlash = signal(false);
-  showPicker = signal(false);
+  /** Flash d'écran : blanc ('on') jusqu'à l'obturation, puis fondu ('fade'). */
+  flash = signal<'off' | 'on' | 'fade'>('off');
 
-  // Admin / official / sticker-draft state (picker is the admin surface)
+  /** Saisie du code admin (« 🔒 Admin »). */
   pinOpen = signal(false);
-  pinPurpose = signal<'unlock' | 'official'>('unlock');
-  officialEditorOpen = signal(false);
 
   capturedPhotos = signal<CapturedItem[]>([]);
-  /** Rafale : index de la photo agrandie en revue (null = grille 2×2). */
-  zoomIdx = signal<number | null>(null);
 
   /** Garde de l'écran de revue : sauvegarde/impression en cours (anti double-tap). */
   saving = signal(false);
@@ -91,27 +95,18 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
   async ngAfterViewInit(): Promise<void> {
-    // Applique la rotation par objectif définie en admin avant d'ouvrir le flux.
+    // Réglage d'aperçu (plein écran / carte exacte) avant d'ouvrir le flux.
     try {
       const s = await this.storage.getSettings();
-      const lr = s['lensRotation'] as Partial<Record<LensMode, number>> | undefined;
-      if (lr) this.camera.setLensRotation(lr);
-    } catch { /* backend indisponible : on garde les valeurs par défaut */ }
-    this.camera.start(this.videoElRef.nativeElement, this.lens());
+      this.camera.fullScreenPreview.set(s['previewFullScreen'] !== false);
+    } catch { /* réglages illisibles : plein écran */ }
+    void this.camera.start(this.videoElRef.nativeElement, this.hdmiElRef.nativeElement);
   }
 
   ngOnDestroy(): void {
     this.camera.stop();
     this.revokeCaptured(this.capturedPhotos());
     clearTimeout(this.noticeTimer);
-  }
-
-  changeLens(l: LensMode): void {
-    // Ignoré si c'est déjà l'objectif actif ou si une (ré)ouverture de flux est
-    // en cours : on évite les stop/start empilés qui bloquent libcamera.
-    if (l === this.lens() || this.camera.busy()) return;
-    this.lens.set(l);
-    this.camera.start(this.videoElRef.nativeElement, l);
   }
 
   private showNotice(msg: string, ms = 7000): void {
@@ -126,7 +121,6 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   }
   private setCaptured(items: CapturedItem[]): void {
     this.revokeCaptured(this.capturedPhotos());
-    this.zoomIdx.set(null);
     this.capturedPhotos.set(items);
   }
   private makeItem(bundle: ComposedPhoto): CapturedItem {
@@ -135,12 +129,15 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   async triggerCapture(): Promise<void> {
     if (this.phase() !== 'preview') return;
-    this.showPicker.set(false);
     this.phase.set('countdown');
 
     let remaining = this.timerSeconds();
     this.countdownN.set(remaining);
 
+    // Déclenchement à la FIN du décompte (spéc §4, révisée le 2026-12-06) :
+    // avec l'aperçu HDMI, l'obturation suit l'ordre de ~0,3-0,5 s seulement,
+    // pendant le flash. (Avant : départ sur le « 1 » pour compenser ~1 s de
+    // délai du live view USB.)
     await new Promise<void>(resolve => {
       const tick = setInterval(() => {
         this.audio.countdownBeep(remaining);
@@ -149,8 +146,6 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
         if (remaining <= 0) { clearInterval(tick); resolve(); }
       }, 1000);
     });
-
-    this.countdownN.set(0);
     this.phase.set('capturing');
 
     try {
@@ -176,25 +171,55 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     this.phase.set('review');
   }
 
+  /**
+   * Une prise : déclenchement réel du Canon (24 MP), ou photo de secours depuis
+   * l'aperçu si l'appareil échoue — l'invité a toujours sa photo (§13.3).
+   * FLASH (spéc §4, révisé le 2026-12-10) : écran blanc dès l'ordre, tenu
+   * jusqu'à la fin de la prise par l'appareil (photo rapatriée, avant décodage ;
+   * 0,8 s min, 3 s max) + 250 ms, puis fondu
+   * 0,3 s. Pendant toute la prise, le R10 incruste ses infos (vitesse,
+   * ouverture, cadre AF) sur sa sortie HDMI : le blanc les cache.
+   */
+  private async shootOne(): Promise<ShotResult | null> {
+    this.flash.set('on');
+    const t0 = performance.now();
+    const shutter = this.camera.waitShutter(); // AVANT shoot() : ne rien rater
+    const cameraDone = this.camera.waitCameraDone(FLASH_MAX_MS);
+    const shotP = this.camera.shoot();
+    await shutter;
+    this.audio.shutterClick();
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, Math.max(0, ms)));
+    await cameraDone;
+    await sleep(FLASH_MIN_MS - (performance.now() - t0));
+    await sleep(FLASH_TAIL_MS);
+    this.flash.set('fade');
+    setTimeout(() => { if (this.flash() === 'fade') this.flash.set('off'); }, 320);
+    const shot: ShotResult | null = await shotP;
+    if (shot?.fallback && shot.error) this.shotError.set(shot.error);
+    return shot;
+  }
+
   private async captureSingle(): Promise<void> {
-    // Capture directement depuis le flux live : pas de bascule de résolution
-    // (qui bloquerait le pipeline libcamera CSI — voir CameraService.start).
-    const frame = this.camera.captureFrame(LENS_ZOOM[this.lens()]);
-    if (!frame) return;
-    this.doFlash();
-    await new Promise(r => setTimeout(r, 100));
-    const allDecos = this.decoService.getAllDecos(true);
-    const bundle = await this.compositing.composeBundle(frame, allDecos);
+    const shot = await this.shootOne();
+    if (!shot) return;
+    const bundle = await this.compositing.composeBundle(shot.source, this.decoService.getActiveDecos());
     this.setCaptured([this.makeItem(bundle)]);
   }
 
+  /**
+   * Rafale = PHOTOMATON (spéc §4, 2026-12-10) : 4 prises, SANS décoration,
+   * assemblées en une carte 2×2. Chaque prise est aussitôt réduite à sa case
+   * (pas 4 canvas 24 MP en mémoire) et encodée telle quelle pour le dossier
+   * d'export (`extras`). Une seule photo en revue, en galerie et à l'impression.
+   */
   private async captureBurst(): Promise<void> {
-    const photos: CapturedItem[] = [];
-    const allDecos = this.decoService.getAllDecos(true);
-
+    const cells: (HTMLCanvasElement | null)[] = [];
+    const originals: Promise<Blob>[] = [];
     for (let i = 0; i < BURST_COUNT; i++) {
       this.burstIdx.set(i + 1);
       if (i > 0) {
+        // L'intervalle suit la durée réelle du déclenchement : le décompte ne
+        // commence qu'une fois la photo précédente rapatriée.
         for (let n = 2; n > 0; n--) {
           this.countdownN.set(n);
           this.audio.beep(880, 0.06);
@@ -202,26 +227,25 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
         }
         this.countdownN.set(0);
       }
-      const frame = this.camera.captureFrame(LENS_ZOOM[this.lens()]);
-      if (!frame) continue;
-      this.doFlash();
-      await new Promise(r => setTimeout(r, 120));
+      let cell: HTMLCanvasElement | null = null;
       try {
-        const bundle = await this.compositing.composeBundle(frame, allDecos);
-        photos.push(this.makeItem(bundle));
+        const shot = await this.shootOne();
+        if (shot) {
+          cell = this.compositing.toMontageCell(shot.source);
+          originals.push(this.compositing.encodeRaw(shot.source));
+        }
       } catch (e) {
         console.error('[Capture] rafale : image ignorée', e);
       }
-      await new Promise(r => setTimeout(r, 300));
+      cells.push(cell);
     }
-    this.setCaptured(photos);
     this.burstIdx.set(0);
-  }
-
-  private doFlash(): void {
-    this.audio.shutterClick();
-    this.showFlash.set(true);
-    setTimeout(() => this.showFlash.set(false), 200);
+    if (cells.every(c => !c)) { this.setCaptured([]); return; }
+    const montage = this.compositing.composeMontage(cells);
+    const bundle = await this.compositing.composeBundle(montage, []);
+    bundle.extras = (await Promise.allSettled(originals))
+      .flatMap(r => (r.status === 'fulfilled' ? [r.value] : []));
+    this.setCaptured([this.makeItem(bundle)]);
   }
 
   /**
@@ -229,6 +253,9 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
    * 1) sauvegarde chaque prise (idempotent : une prise déjà sauvegardée n'est pas
    *    renvoyée si on réessaie après un échec partiel) ;
    * 2) si demandé, imprime la version DÉCORÉE de chaque photo sauvegardée.
+   *    Chaque appel vérifie l'état de l'imprimante avant d'empiler et refuse si
+   *    la file est saturée ou bloquée (electron/printer.js) : on s'arrête au
+   *    premier refus, avec le message CUPS réel.
    * Une erreur d'impression ne fait jamais perdre la photo : elle est déjà
    * enregistrée, on revient à l'aperçu avec un message.
    */
@@ -251,35 +278,37 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
         } catch (e) {
           console.error('[Capture] sauvegarde échouée :', e);
           if (newlySaved > 0) this.photosSaved.emit(newlySaved);
-          this.showNotice("Enregistrement impossible — vérifie le serveur puis réessaie. Tes photos sont toujours là.");
+          this.showNotice("Enregistrement impossible — réessaie. Tes photos sont toujours là.");
           return; // on reste en revue, rien n'est perdu
         }
       }
       if (newlySaved > 0) this.photosSaved.emit(newlySaved);
 
-      let printFailed = 0;
-      let lastJobId: string | undefined;
+      let sent = 0;
+      let printErr: string | null = null;
+      let lastJobId: string | null | undefined;
       if (print) {
         this.savingLabel.set('Impression…');
-        for (const it of items) {
-          try {
+        try {
+          for (const it of items) {
             const r = await this.storage.print(it.saved!.id, 'deco');
             lastJobId = r.jobId;
-          } catch (e) {
-            printFailed++;
-            console.error('[Capture] impression échouée :', e);
+            sent++;
           }
+        } catch (e) {
+          printErr = e instanceof Error ? e.message : String(e);
+          console.error('[Capture] impression refusée :', e);
         }
       }
 
       this.resetToPreview();
-      // Surveille la file quelques secondes (imprimante arrêtée, jobs empilés…).
-      if (print && printFailed < items.length) void this.printWatch.watch(lastJobId);
-      if (printFailed > 0) {
+      // Surveille la file quelques secondes (imprimante bloquée, travaux empilés…).
+      if (print && sent > 0) void this.printWatch.watch(lastJobId);
+      if (printErr) {
         this.showNotice(
-          printFailed === items.length
-            ? "Photo enregistrée, mais l'impression a échoué. Tu peux la relancer depuis la galerie."
-            : `Photos enregistrées, mais ${printFailed} impression(s) ont échoué. Relance-les depuis la galerie.`,
+          (items.length > 1 ? `${sent}/${items.length} tirage(s) envoyé(s). ` : 'Photo enregistrée, mais non imprimée. ')
+          + `${printErr} — relance depuis la galerie.`,
+          10000,
         );
       }
     } finally {
@@ -296,8 +325,14 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   resetToPreview(): void {
     this.setCaptured([]);
-    this.decoService.clear();
+    this.shotError.set(null);
+    // Invité suivant : la déco officielle facultative est de nouveau affichée.
+    this.decoService.resetGuestChoice();
     this.phase.set('preview');
+  }
+
+  explainUsbFallback(): void {
+    this.showNotice("Aperçu de secours par USB : aucune image HDMI. Vérifier le câble HDMI et que l'appareil est en mode photo, puis Admin → Réglages → Appareil photo → « Revenir au HDMI ».", 10000);
   }
 
   // ── Admin unlock ────────────────────────────────────────────────────────────
@@ -305,90 +340,11 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     if (this.decoService.adminUnlocked()) {
       this.decoService.lockAdmin();
     } else {
-      this.pinPurpose.set('unlock');
       this.pinOpen.set(true);
     }
   }
 
   onPinSuccess(): void {
     this.pinOpen.set(false);
-    if (this.pinPurpose() === 'official') this.officialEditorOpen.set(true);
-  }
-
-  // ── Official decoration ───────────────────────────────────────────────────────
-  onOpenOfficial(): void {
-    this.showPicker.set(false);
-    if (this.decoService.adminUnlocked()) {
-      this.officialEditorOpen.set(true);
-    } else {
-      this.pinPurpose.set('official');
-      this.pinOpen.set(true);
-    }
-  }
-
-  saveOfficial(od: OfficialDeco): void {
-    this.decoService.setOfficialDeco(od);
-    this.officialEditorOpen.set(false);
-  }
-
-  removeOfficial(): void {
-    this.decoService.setOfficialDeco(null);
-    this.officialEditorOpen.set(false);
-  }
-
-  toggleOfficial(): void {
-    const cur = this.decoService.officialDeco();
-    if (cur) this.decoService.setOfficialDeco({ ...cur, enabled: !cur.enabled });
-  }
-
-  // ── Admin sticker placement draft ─────────────────────────────────────────────
-  onImportSticker(payload: { label: string; dataUrl: string }): void {
-    this.showPicker.set(false);
-    const img = new Image();
-    img.onload = () => {
-      const id = `cs-${Date.now()}`;
-      this.compositing.cacheImage(id, payload.dataUrl);
-      this.decoService.draftSticker.set({
-        id, label: payload.label, dataUrl: payload.dataUrl,
-        aspect: img.naturalWidth / img.naturalHeight,
-        x: 50, y: 50, scale: 1, rotate: 0, lockedPosition: false,
-      });
-    };
-    img.src = payload.dataUrl;
-  }
-
-  onEditSticker(s: CustomSticker): void {
-    this.showPicker.set(false);
-    this.compositing.cacheImage(s.id, s.dataUrl);
-    this.decoService.draftSticker.set({
-      id: s.id, label: s.label, dataUrl: s.dataUrl, aspect: s.aspect,
-      x: s.defaultX ?? 50, y: s.defaultY ?? 50, scale: s.defaultScale ?? 1, rotate: s.defaultRotate ?? 0,
-      lockedPosition: !!s.lockedPosition, editId: s.id,
-    });
-  }
-
-  toggleDraftLock(): void {
-    const d = this.decoService.draftSticker();
-    if (d) this.decoService.updateDraftSticker({ lockedPosition: !d.lockedPosition });
-  }
-
-  validateDraft(): void {
-    const d = this.decoService.draftSticker();
-    if (!d) return;
-    const sticker: Omit<CustomSticker, 'id'> & { id?: string } = {
-      id: d.id, label: d.label, dataUrl: d.dataUrl, aspect: d.aspect,
-      defaultX: d.x, defaultY: d.y, defaultScale: d.scale, defaultRotate: d.rotate,
-      lockedPosition: d.lockedPosition,
-    };
-    if (d.editId) {
-      this.decoService.updateCustomSticker(d.editId, sticker);
-    } else {
-      this.decoService.addCustomSticker(sticker);
-    }
-    this.decoService.draftSticker.set(null);
-  }
-
-  cancelDraft(): void {
-    this.decoService.draftSticker.set(null);
   }
 }

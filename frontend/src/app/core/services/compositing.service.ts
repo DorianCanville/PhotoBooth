@@ -2,56 +2,97 @@ import { Injectable } from '@angular/core';
 
 export interface Decoration {
   id: string;
-  kind: 'sticker' | 'text' | 'image';
+  // Image uniquement (stickers et texte retirés, spéc §6).
+  kind: 'image';
   x: number; // % of canvas width
   y: number; // % of canvas height
   scale: number;
   rotate: number;
-  // admin-locked position (cannot be moved/deleted by users)
-  locked?: boolean;
-  // sticker
-  stickerId?: string;
-  // text
-  text?: string;
-  font?: string;
-  weight?: number;
-  color?: string;
-  bg?: string;
-  // image
   sourceId?: string;
   imageUrl?: string; // raw data URL, kept so image decos survive a reload
 }
 
-export const PHOTO_W = 2400;
-export const PHOTO_H = 1800;
+// Format de sortie 3:2 depuis le 2026-09-06 : c'est EXACTEMENT le rapport d'un
+// tirage SELPHY 10×15, donc plus aucun rognage à l'impression — ce que le cadre
+// montre à l'écran est ce qui sort sur papier. (Avant : 2400×1800, 4:3.)
+//
+// Depuis le Canon EOS R10 (2026-11-28, spéc §12) la source est NATIVEMENT 3:2
+// (6000×4000) : aucun rognage, sortie bornée à PHOTO_MAX_W → 4000×2667.
+// 1620×1080 n'est plus qu'un plancher, atteint par la photo de secours prise
+// depuis le live view (~960×640).
+export const PHOTO_W = 1620;
+export const PHOTO_H = 1080;
 // Plafond de largeur de sortie : limite la taille fichier / le temps canvas
 // même quand la source still dépasse (capteur 64MP, etc.).
 export const PHOTO_MAX_W = 4000;
-// Miniature galerie : 4:3, ~480 px de large (grille 460 px de large côté UI).
-export const THUMB_W = 480;
-export const THUMB_H = 360;
+// ── Géométrie du tirage (spéc §1.1, 2026-12-10) ─────────────────────────────
+// Page du pilote Gutenprint « Postcard » : 449,28 × 299,52 pt = 158,496 ×
+// 105,664 mm, exactement 3:2 → le fichier 3:2 la remplit sans rognage
+// (`StpiShrinkOutput=Expand`). La carte SELPHY mesure 148 × 100 mm : seul le
+// la page est sur le papier. SOURCE UNIQUE : applyPrintGeometryCss() en
+// déduit les variables CSS --pb-print-* (revue, aperçu « carte exacte »).
+export const PAGE_MM_W = 158.496;
+export const PAGE_MM_H = 105.664;
+export const CARD_MM_W = 148;
+export const CARD_MM_H = 100;
+export const PRINT_VISIBLE_W = CARD_MM_W / PAGE_MM_W; // 0,93378
+export const PRINT_VISIBLE_H = CARD_MM_H / PAGE_MM_H; // 0,94640
+/** Décalage de la carte par rapport au centre de la page (mm, + = vers la
+ *  droite / le bas de l'image). MESURÉ le 2026-12-10 sur un photomaton
+ *  imprimé : marge droite 8 mm au lieu de 3, gauche coupée → +5 mm. La carte
+ *  est donc presque collée au bord droit de la page (≈ 0,25 mm de marge). */
+export const PRINT_SHIFT_X_MM = 5;
+export const PRINT_SHIFT_Y_MM = 0; // non mesuré
+/** Coin haut-gauche de la carte dans la page (mm). */
+export const CARD_X_MM = (PAGE_MM_W - CARD_MM_W) / 2 + PRINT_SHIFT_X_MM; // 10,248
+export const CARD_Y_MM = (PAGE_MM_H - CARD_MM_H) / 2 + PRINT_SHIFT_Y_MM; // 2,832
 
-/** Résultat d'une prise : version décorée, version brute, miniature de la décorée. */
+/**
+ * Pose sur <html> la géométrie du tirage pour le CSS : une image de la page
+ * entière placée dans un cadre « carte » prend
+ *   width: var(--pb-print-w); height: var(--pb-print-h);
+ *   left: var(--pb-print-left); top: var(--pb-print-top);
+ * (pourcentages du cadre carte). Appelé au démarrage (app.ts).
+ */
+export function applyPrintGeometryCss(root: HTMLElement = document.documentElement): void {
+  const pct = (v: number) => `${(v * 100).toFixed(4)}%`;
+  root.style.setProperty('--pb-print-w', pct(PAGE_MM_W / CARD_MM_W));
+  root.style.setProperty('--pb-print-h', pct(PAGE_MM_H / CARD_MM_H));
+  root.style.setProperty('--pb-print-left', pct(-CARD_X_MM / CARD_MM_W));
+  root.style.setProperty('--pb-print-top', pct(-CARD_Y_MM / CARD_MM_H));
+}
+
+// Photomaton (rafale ×4, spéc §4) : grille 2×2 dans la carte, en mm.
+const MONTAGE_MARGIN_MM = 3;
+const MONTAGE_GAP_MM = 2.5;
+const MONTAGE_RADIUS_MM = 2;
+/** Taille d'une case du photomaton (mm) : (148 − 2×3 − 2,5)/2 × (100 − 2×3 − 2,5)/2. */
+export const MONTAGE_CELL_MM_W = (CARD_MM_W - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
+export const MONTAGE_CELL_MM_H = (CARD_MM_H - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
+/** Photomaton : page complète 3:2 (bords perdus compris) à cette largeur. */
+const MONTAGE_W = PHOTO_MAX_W;
+
+// Miniature galerie : 3:2 comme la photo, ~480 px de large.
+export const THUMB_W = 480;
+export const THUMB_H = 320;
+
+/** Résultat d'une prise : version décorée, version brute, miniatures des deux. */
 export interface ComposedPhoto {
   deco: Blob;
   raw: Blob;
   thumb: Blob;
+  thumbRaw: Blob;
+  /** Photomaton : les 4 photos d'origine, copiées seulement dans le dossier
+   *  d'export (`sans-deco/`), pas dans la galerie (spéc §4). */
+  extras?: Blob[];
 }
-
-const TEXT_FONTS: { label: string; value: string; weight: number }[] = [
-  { label: 'Élégant (serif)', value: "Georgia, 'Times New Roman', serif", weight: 600 },
-  { label: 'Moderne (sans)', value: "'Inter Tight', Helvetica, sans-serif", weight: 700 },
-  { label: 'Festif (script)', value: "'Brush Script MT', cursive", weight: 700 },
-  { label: 'Bold (Impact)', value: "Impact, 'Arial Black', sans-serif", weight: 900 },
-  { label: 'Mono', value: "'JetBrains Mono', monospace", weight: 600 },
-];
 
 @Injectable({ providedIn: 'root' })
 export class CompositingService {
   private imageCache = new Map<string, HTMLImageElement>();
   // Chargements `cacheImage` déjà lancés (ou échoués), par id. Évite de relancer
   // un décodage identique à chaque détection de changement tant que l'image charge
-  // (ou si elle est invalide) — `getStickerUrl()` du calque est appelé depuis le template.
+  // (ou si elle est invalide) — `imageUrl()` du calque est appelé depuis le template.
   private loads = new Map<string, { src: string; promise: Promise<HTMLImageElement> }>();
 
   async loadImage(url: string): Promise<HTMLImageElement> {
@@ -84,13 +125,13 @@ export class CompositingService {
     return this.imageCache.get(id);
   }
 
-  /** Rendu de la base (recadrage « cover » 4:3 de la source) dans un canvas neuf. */
+  /** Rendu de la base (recadrage « cover » 3:2 de la source) dans un canvas neuf. */
   private renderBase(
     source: HTMLCanvasElement | HTMLImageElement,
     W?: number,
     H?: number,
   ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; outW: number; outH: number } {
-    // Format de sortie 4:3 (impression). On garde ce ratio mais on adapte la
+    // Format de sortie 3:2 (= tirage 10×15). On garde ce ratio mais on adapte la
     // résolution à la source : pas d'agrandissement d'une petite source, et on
     // exploite la pleine résolution d'une capture still (moins de grain).
     const dstAspect = PHOTO_W / PHOTO_H;
@@ -99,9 +140,9 @@ export class CompositingService {
     const srcAspect = srcW / srcH;
 
     // Recadrage « cover » : on remplit la sortie en préservant les proportions
-    // de la source (pas d'étirement), en rognant les bords qui dépassent. Pour une
-    // source 16:9 c'est exactement le centre 4:3 que montre le cadre d'aperçu
-    // de la capture (object-fit: cover dans un cadre 4:3) — WYSIWYG, spéc §1.1.
+    // de la source (pas d'étirement), en rognant les bords qui dépassent. Le
+    // cadre d'aperçu de la capture fait la même chose (object-fit: cover dans un
+    // cadre 3:2) — WYSIWYG, spéc §1.1. Source Canon 3:2 : aucun rognage.
     let cropW = srcW, cropH = srcH, cropX = 0, cropY = 0;
     if (srcAspect > dstAspect) {
       cropW = srcH * dstAspect;
@@ -163,19 +204,96 @@ export class CompositingService {
   ): Promise<ComposedPhoto> {
     const { canvas, ctx, outW, outH } = this.renderBase(source);
     const rawP = this.toJpegBlob(canvas, 0.95);
+    // Miniature du brut AVANT les décorations (onglet « Sans déco » de la galerie).
+    const thumbRawP = this.toJpegBlob(this.thumbOf(canvas, outW, outH), 0.8);
     for (const d of decos) this.drawDecoration(ctx, d, outW, outH);
     const decoP = this.toJpegBlob(canvas, 0.95);
+    const thumbP = this.toJpegBlob(this.thumbOf(canvas, outW, outH), 0.8);
 
-    const thumbCanvas = document.createElement('canvas');
-    thumbCanvas.width = THUMB_W; thumbCanvas.height = THUMB_H;
-    const tctx = thumbCanvas.getContext('2d')!;
+    const [raw, deco, thumb, thumbRaw] = await Promise.all([rawP, decoP, thumbP, thumbRawP]);
+    return { deco, raw, thumb, thumbRaw };
+  }
+
+  /** Largeur en pixels d'une case du photomaton dans la page MONTAGE_W. */
+  montageCellPx(): { w: number; h: number } {
+    const pxPerMm = MONTAGE_W / PAGE_MM_W;
+    return { w: Math.round(MONTAGE_CELL_MM_W * pxPerMm), h: Math.round(MONTAGE_CELL_MM_H * pxPerMm) };
+  }
+
+  /**
+   * Réduit une photo à la taille d'une case du photomaton (recadrage « cover »
+   * centré). Fait juste après chaque prise de la rafale : on ne garde pas 4
+   * canvas 24 MP en mémoire.
+   */
+  toMontageCell(source: HTMLCanvasElement | HTMLImageElement): HTMLCanvasElement {
+    const { w, h } = this.montageCellPx();
+    const sw = source instanceof HTMLCanvasElement ? source.width : source.naturalWidth;
+    const sh = source instanceof HTMLCanvasElement ? source.height : source.naturalHeight;
+    const s = Math.max(w / sw, h / sh);
+    const cw = w / s, ch = h / s;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
+    return c;
+  }
+
+  /**
+   * Photomaton (spéc §4) : page 3:2 blanche (bords perdus compris), grille 2×2
+   * placée dans la CARTE visible (148 × 100 mm à CARD_X/Y_MM), marges 3 mm, 2,5 mm
+   * entre les photos, coins arrondis 2 mm. Case sans photo : gris clair.
+   */
+  composeMontage(cells: (HTMLCanvasElement | null)[]): HTMLCanvasElement {
+    const W = MONTAGE_W;
+    const H = Math.round(W * PAGE_MM_H / PAGE_MM_W);
+    const px = W / PAGE_MM_W;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    const cardX = CARD_X_MM * px;
+    const cardY = CARD_Y_MM * px;
+    const cw = MONTAGE_CELL_MM_W * px, ch = MONTAGE_CELL_MM_H * px;
+    const r = MONTAGE_RADIUS_MM * px;
+    for (let i = 0; i < 4; i++) {
+      const x = cardX + (MONTAGE_MARGIN_MM + (i % 2) * (MONTAGE_CELL_MM_W + MONTAGE_GAP_MM)) * px;
+      const y = cardY + (MONTAGE_MARGIN_MM + Math.floor(i / 2) * (MONTAGE_CELL_MM_H + MONTAGE_GAP_MM)) * px;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, cw, ch, r);
+      ctx.clip();
+      const cell = cells[i];
+      if (cell) {
+        ctx.drawImage(cell, x, y, cw, ch);
+      } else {
+        ctx.fillStyle = '#e6e6e6';
+        ctx.fillRect(x, y, cw, ch);
+      }
+      ctx.restore();
+    }
+    return c;
+  }
+
+  /** Encode une source telle quelle (3:2, sans déco) : photo d'origine de la rafale. */
+  async encodeRaw(source: HTMLCanvasElement | HTMLImageElement): Promise<Blob> {
+    const { canvas } = this.renderBase(source);
+    return this.toJpegBlob(canvas, 0.95);
+  }
+
+  /** Réduction 3:2 → THUMB_W×THUMB_H (miniature de grille). */
+  private thumbOf(src: HTMLCanvasElement, w: number, h: number): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = THUMB_W; c.height = THUMB_H;
+    const tctx = c.getContext('2d')!;
     tctx.imageSmoothingEnabled = true;
     tctx.imageSmoothingQuality = 'high';
-    tctx.drawImage(canvas, 0, 0, outW, outH, 0, 0, THUMB_W, THUMB_H);
-    const thumbP = this.toJpegBlob(thumbCanvas, 0.8);
-
-    const [raw, deco, thumb] = await Promise.all([rawP, decoP, thumbP]);
-    return { deco, raw, thumb };
+    tctx.drawImage(src, 0, 0, w, h, 0, 0, THUMB_W, THUMB_H);
+    return c;
   }
 
   private drawDecoration(ctx: CanvasRenderingContext2D, deco: Decoration, W: number, H: number): void {
@@ -185,8 +303,8 @@ export class CompositingService {
     ctx.translate(cx, cy);
     ctx.rotate((deco.rotate * Math.PI) / 180);
 
-    if (deco.kind === 'sticker' || deco.kind === 'image') {
-      const cacheKey = deco.sourceId ?? deco.stickerId ?? deco.id;
+    if (deco.kind === 'image') {
+      const cacheKey = deco.sourceId ?? deco.id;
       const img = this.imageCache.get(cacheKey);
       if (img) {
         const dw = W * 0.22 * deco.scale;
@@ -194,33 +312,6 @@ export class CompositingService {
         const dh = dw / aspect;
         ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
       }
-    } else if (deco.kind === 'text') {
-      const fontSize = 60 * deco.scale * (W / 1920);
-      const fontDef = TEXT_FONTS[1];
-      const font = deco.font ?? fontDef.value;
-      const weight = deco.weight ?? 700;
-      ctx.font = `${weight} ${fontSize}px ${font}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const m = ctx.measureText(deco.text ?? '');
-      const padX = fontSize * 0.5;
-      const padY = fontSize * 0.3;
-      if (deco.bg && deco.bg !== 'none') {
-        const w = m.width + padX * 2;
-        const h = fontSize + padY * 2;
-        const r = h / 2;
-        ctx.fillStyle = deco.bg;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, r);
-        else ctx.rect(-w / 2, -h / 2, w, h);
-        ctx.fill();
-      } else {
-        ctx.shadowColor = 'rgba(0,0,0,0.7)';
-        ctx.shadowBlur = 20;
-        ctx.shadowOffsetY = 4;
-      }
-      ctx.fillStyle = deco.color ?? '#ffffff';
-      ctx.fillText(deco.text ?? '', 0, 0);
     }
 
     ctx.restore();

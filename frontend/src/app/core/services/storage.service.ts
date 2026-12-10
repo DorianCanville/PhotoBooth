@@ -1,77 +1,213 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
 import type { ComposedPhoto } from './compositing.service';
 
 export interface Photo {
   id: string;
   filename: string;
   filenameRaw?: string;
-  /** Miniature 4:3 ~480 px de la version décorée (absente sur les anciennes photos). */
+  /** Miniature 3:2 ~480 px de la version décorée (absente sur les anciennes photos). */
   filenameThumb?: string;
+  /** Miniature 3:2 ~480 px de la version brute (absente sur les anciennes photos). */
+  filenameThumbRaw?: string;
   createdAt: string;
+  /** Vrai seulement quand le tirage est RÉELLEMENT sorti (voir printer.js). */
   printed: boolean;
+  printedAt?: string;
+  /** Dernier travail CUPS soumis pour cette photo. */
+  printJobId?: string | null;
+  /** 'queued' = en file, 'done' = sortie, 'failed' = annulé / abandonné. */
+  printStatus?: 'queued' | 'done' | 'failed';
 }
 
+/** Un travail présent dans la file CUPS. */
+export interface PrintJob {
+  id: string;
+  user: string;
+  size: number;
+  submitted: string;
+  /** Âge du travail en ms (null si la date n'a pas pu être lue). */
+  ageMs: number | null;
+}
+
+/** État de l'imprimante et de sa file — voir electron/printer.js. */
+export interface PrinterStatus {
+  printer: string;
+  known: boolean;
+  enabled: boolean;
+  accepting: boolean;
+  printing: boolean;
+  raw: string;
+  jobs: PrintJob[];
+  queued: number;
+  stalled: number;
+  oldestJobAgeMs: number;
+  maxQueued: number;
+  /** Message explicite si rien ne peut sortir ; `null` si tout va bien. */
+  blocked: string | null;
+}
+
+/** Retour de `print` : le travail est ACCEPTÉ, pas encore sorti. */
+export interface PrintSubmission {
+  ok: boolean;
+  jobId?: string | null;
+  /** Vrai quand la même photo était déjà en file : aucun travail ajouté. */
+  duplicate?: boolean;
+  queued?: number;
+  jobInfo?: string;
+}
+
+/** Erreur appareil traduite (SPECIFICATION.md §12.5). */
+export interface CameraError {
+  code: string;
+  message: string;
+  hint: string;
+  /** Sortie brute de gphoto2 (affichée en admin). */
+  raw?: string;
+}
+
+/** État de l'appareil photo Canon (electron/camera.js). */
+export interface CameraStatus {
+  connected: boolean;
+  model: string | null;
+  port: string | null;
+  live: boolean;
+  /** Source de l'aperçu : boîtier HDMI (normal) ou live view USB (secours). */
+  source: CameraSource;
+  lastError: CameraError | null;
+}
+
+export type CameraSource = 'hdmi' | 'usb';
+
+/** Flux live view ouvert par le processus principal. */
+export interface CameraStreamInfo {
+  url: string;
+  model: string | null;
+  source: CameraSource;
+}
+
+/** Résultat d'un déclenchement. */
+export type CameraCaptureResult =
+  | { ok: true; jpeg: Uint8Array; ms: number }
+  | { ok: false; error: CameraError };
+
+/**
+ * API exposée par le preload Electron (`window.photobooth`). C'est la seule
+ * voie d'accès aux données : le backend Express a été supprimé le 2026-09-06,
+ * toute la logique vit dans le processus principal (electron/main.js).
+ */
+interface PhotoboothBridge {
+  isElectron: true;
+  getPhotos(): Promise<Photo[]>;
+  savePhoto(parts: { deco: Uint8Array; raw: Uint8Array; thumb: Uint8Array; thumbRaw: Uint8Array; extras?: Uint8Array[] }): Promise<Photo>;
+  readPhotoFile(filename: string): Promise<Uint8Array>;
+  setThumbs(id: string, parts: { thumb?: Uint8Array; thumbRaw?: Uint8Array }): Promise<Photo | null>;
+  deletePhoto(id: string): Promise<boolean>;
+  getSettings(): Promise<Record<string, unknown>>;
+  saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
+  print(photoId: string, variant: 'deco' | 'raw'): Promise<PrintSubmission>;
+  printerStatus(): Promise<PrinterStatus>;
+  printerCancelAll(): Promise<{ cancelled: number; jobs: string[] }>;
+  printerReset(): Promise<PrinterStatus>;
+  photoUrl(filename: string): string;
+  // Appareil Canon piloté par le processus principal (camera.js).
+  cameraStatus(): Promise<CameraStatus>;
+  cameraStart(source?: CameraSource): Promise<CameraStreamInfo>;
+  cameraStop(): Promise<boolean>;
+  cameraCapture(): Promise<CameraCaptureResult>;
+}
+declare global {
+  interface Window { photobooth?: PhotoboothBridge; }
+}
+
+async function blobBytes(b: Blob): Promise<Uint8Array> {
+  return new Uint8Array(await b.arrayBuffer());
+}
+
+/**
+ * Accès aux photos, réglages et impression, via l'IPC du processus principal.
+ *
+ * L'application ne tourne que comme app de bureau (lancée par electron/run.sh) :
+ * hors de ce contexte le pont est absent et les appels échouent explicitement,
+ * plutôt que de retomber silencieusement sur une API HTTP qui n'existe plus.
+ */
 @Injectable({ providedIn: 'root' })
 export class StorageService {
-  // Chemin RELATIF : en prod le backend sert aussi le front (même origine) ; en dev
-  // `ng serve` proxifie /api vers :3000 (proxy.conf.json). Évite les images
-  // cross-origin qui « tachent » le canvas et font échouer la ré-édition.
-  private readonly apiBase = '/api';
-
-  constructor(private http: HttpClient) {}
-
-  async getPhotos(): Promise<Photo[]> {
-    return firstValueFrom(this.http.get<Photo[]>(`${this.apiBase}/photos`));
+  private get bridge(): PhotoboothBridge {
+    const b = typeof window !== 'undefined' ? window.photobooth : undefined;
+    if (!b) {
+      throw new Error(
+        "Pont Electron absent : la borne doit être lancée via electron/run.sh"
+      );
+    }
+    return b;
   }
 
-  /** Envoi multipart (Blob JPEG bruts, sans base64) : parts `deco`, `raw`, `thumb`. */
+  getPhotos(): Promise<Photo[]> {
+    return this.bridge.getPhotos();
+  }
+
+  /**
+   * Enregistre une prise : JPEG binaires (décorée, brute, miniature), sans
+   * base64 — l'IPC transfère les Uint8Array tels quels (clonage structuré).
+   */
   async savePhoto(photo: ComposedPhoto): Promise<Photo> {
-    const form = new FormData();
-    form.append('deco', photo.deco, 'deco.jpg');
-    form.append('raw', photo.raw, 'raw.jpg');
-    form.append('thumb', photo.thumb, 'thumb.jpg');
-    return firstValueFrom(this.http.post<Photo>(`${this.apiBase}/photos`, form));
+    const [deco, raw, thumb, thumbRaw, extras] = await Promise.all([
+      blobBytes(photo.deco), blobBytes(photo.raw), blobBytes(photo.thumb), blobBytes(photo.thumbRaw),
+      Promise.all((photo.extras ?? []).map(blobBytes)),
+    ]);
+    return this.bridge.savePhoto({ deco, raw, thumb, thumbRaw, extras: extras.length ? extras : undefined });
+  }
+
+  /** Octets d'un fichier photo (sert à générer les miniatures manquantes). */
+  readPhotoFile(filename: string): Promise<Uint8Array> {
+    return this.bridge.readPhotoFile(filename);
+  }
+
+  /** Ajoute après coup les miniatures d'une photo qui n'en avait pas. */
+  async setThumbs(id: string, parts: { thumb?: Blob; thumbRaw?: Blob }): Promise<Photo | null> {
+    return this.bridge.setThumbs(id, {
+      thumb: parts.thumb ? await blobBytes(parts.thumb) : undefined,
+      thumbRaw: parts.thumbRaw ? await blobBytes(parts.thumbRaw) : undefined,
+    });
   }
 
   async deletePhoto(id: string): Promise<void> {
-    await firstValueFrom(this.http.delete(`${this.apiBase}/photos/${id}`));
+    await this.bridge.deletePhoto(id);
   }
 
   getPhotoUrl(filename: string): string {
-    // Photos served by backend as static or via route
-    return `${this.apiBase}/photos/file/${filename}`;
+    return this.bridge.photoUrl(filename);
   }
 
-  async getSettings(): Promise<Record<string, unknown>> {
-    return firstValueFrom(this.http.get<Record<string, unknown>>(`${this.apiBase}/settings`));
+  getSettings(): Promise<Record<string, unknown>> {
+    return this.bridge.getSettings();
   }
 
-  async saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return firstValueFrom(this.http.put<Record<string, unknown>>(`${this.apiBase}/settings`, patch));
+  saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.bridge.saveSettings(patch);
   }
 
-  async print(photoId: string, variant: 'deco' | 'raw' = 'deco'): Promise<{ ok: boolean; jobId?: string; jobInfo?: string }> {
-    return firstValueFrom(
-      this.http.post<{ ok: boolean; jobId?: string; jobInfo?: string }>(`${this.apiBase}/print`, { photoId, variant })
-    );
+  /**
+   * Envoie un tirage. Résout dès que CUPS a ACCEPTÉ le travail : la photo n'est
+   * pas encore sortie, ne pas afficher « imprimée » sur ce retour. Rejette avec
+   * un message lisible si l'imprimante est bloquée, arrêtée ou saturée.
+   */
+  print(photoId: string, variant: 'deco' | 'raw' = 'deco'): Promise<PrintSubmission> {
+    return this.bridge.print(photoId, variant);
   }
 
-  async getPrintStatus(): Promise<PrinterStatus> {
-    return firstValueFrom(this.http.get<PrinterStatus>(`${this.apiBase}/print/status`));
+  /** État de l'imprimante et de sa file d'attente. */
+  printerStatus(): Promise<PrinterStatus> {
+    return this.bridge.printerStatus();
   }
 
-  /** Annule tous les jobs et réactive la file (admin). */
-  async resetPrinter(): Promise<{ ok: boolean; status?: PrinterStatus }> {
-    return firstValueFrom(this.http.post<{ ok: boolean; status?: PrinterStatus }>(`${this.apiBase}/print/reset`, {}));
+  /** Vide la file d'attente (dépannage admin). */
+  cancelAllPrints(): Promise<{ cancelled: number; jobs: string[] }> {
+    return this.bridge.printerCancelAll();
   }
-}
 
-export interface PrinterStatus {
-  printer: string;
-  state: 'idle' | 'printing' | 'stopped' | 'unknown';
-  reason: string;
-  accepting: boolean;
-  jobs: { id: string; user?: string; size?: string; date?: string }[];
+  /** Réactive une file arrêtée par CUPS (dépannage admin). */
+  resetPrinter(): Promise<PrinterStatus> {
+    return this.bridge.printerReset();
+  }
 }

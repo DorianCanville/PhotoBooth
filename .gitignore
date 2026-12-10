@@ -6,11 +6,10 @@ dist/
 .angular/
 
 # Runtime captured photos
-backend/photos/
 frontend/public/photos/
 
-# Runtime local config
-backend/settings.json
+# Runtime local config (stickers, PIN, réglages) — propre à chaque borne
+settings.json
 
 # Editor
 .vscode/
@@ -26,3 +25,6 @@ npm-debug.log*
 
 # Scratch
 Bug Photo/
+
+# Bibliothèque compilée par electron/run.sh
+electron/v4l2-no-mjpeg.so

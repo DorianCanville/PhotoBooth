@@ -15,8 +15,14 @@
     </button>
   </header>
 
-  @if (printWatch.alert(); as pmsg) {
-    <div class="print-banner" role="alert" (click)="printWatch.clear()">{{ pmsg }}</div>
+  <!-- État de l'imprimante : visible AVANT d'appuyer sur « Imprimer ». C'est
+       l'information qui manquait lors de l'emballement de la file du 09/09. -->
+  @if (printer(); as pr) {
+    @if (pr.blocked) {
+      <div class="printer-banner blocked">⚠ {{ pr.blocked }}</div>
+    } @else if (pr.queued > 0) {
+      <div class="printer-banner">{{ pr.queued }} tirage{{ pr.queued !== 1 ? 's' : '' }} en cours d'impression…</div>
+    }
   }
 
   <div class="gallery-scroll">
@@ -64,21 +70,27 @@
       <button class="viewer-nav right" (click)="navigate(1)" [disabled]="selectedIndex() >= photos().length - 1" aria-label="Suivante">›</button>
     </div>
 
-    @if (printError() || printWatch.alert()) {
-      <div class="viewer-alert" role="alert">{{ printError() || printWatch.alert() }}</div>
+    @if (printError() || printer()?.blocked) {
+      <div class="viewer-alert" role="alert">{{ printError() || printer()?.blocked }}</div>
     }
 
     <div class="viewer-footer">
-      <button class="pb-btn primary" (click)="printPhoto(sel)" [disabled]="printingId() !== null">
+      <button
+        class="pb-btn primary"
+        (click)="printPhoto(sel)"
+        [disabled]="printingId() !== null || isQueued(sel) || !!printer()?.blocked"
+      >
         @if (printingId() === sel.id) {
-          Impression…
+          Envoi…
+        } @else if (isQueued(sel)) {
+          Tirage en cours…
         } @else {
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
           {{ viewTab() === 'raw' ? 'Imprimer (sans déco)' : 'Imprimer (avec déco)' }}
         }
       </button>
       @if (sel.printed && printingId() !== sel.id) { <span class="printed-chip">Déjà imprimée</span> }
-      <button class="pb-btn" (click)="edit.emit(sel); closeViewer()">Éditer</button>
+      @if (printMsg() && !printError()) { <span class="print-msg">{{ printMsg() }}</span> }
       <button class="pb-btn danger push-right" (click)="deletePhoto(sel)">Supprimer</button>
     </div>
   </div>

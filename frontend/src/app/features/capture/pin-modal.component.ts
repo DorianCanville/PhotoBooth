@@ -35,7 +35,10 @@ import { DecorationService } from '../../core/services/decoration.service';
 :host { position: absolute; inset: 0; z-index: 50; }
 .pin-backdrop {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,0.88);
+  /* Pas de backdrop-filter : la capture reste montée derrière, donc le flux
+     tourne et le compositeur referait le flou à chaque image (voir
+     SPECIFICATION.md §3quater). Fond opacifié à la place. */
+  background: rgba(0,0,0,0.86);
   display: flex; align-items: center; justify-content: center;
 }
 .pin-card {
@@ -79,7 +82,7 @@ export class PinModalComponent {
   private decoService = inject(DecorationService);
 
   title = input('Mode admin');
-  subtitle = input('Entre le code admin pour gérer stickers, textes et décoration officielle');
+  subtitle = input('Entre le code admin pour placer la décoration officielle et ouvrir les réglages');
 
   success = output<void>();
   cancel = output<void>();

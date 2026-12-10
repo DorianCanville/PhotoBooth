@@ -1,9 +1,5 @@
 .admin-overlay { z-index: 150; }
 
-.pin-modal {
-  min-width: 420px;
-}
-
 .admin-panel {
   min-width: 700px;
   max-height: 800px;
@@ -42,27 +38,29 @@
   cursor: pointer;
 }
 
-.sticker-list {
+/* Décorations officielles (onglet « Décoration ») */
+.deco-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 16px;
+}
+
+.deco-item-row {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.sticker-item {
-  display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 12px;
-  border: 1px solid var(--pb-border);
-  border-radius: var(--pb-r-md);
+  gap: 10px;
 }
 
-.sticker-preview {
-  width: 56px;
-  height: 56px;
+.deco-preview {
+  width: 140px;
+  height: 140px;
   object-fit: contain;
-  border-radius: 8px;
-  background: var(--pb-surface-strong);
+  border-radius: var(--pb-r-md);
+  border: 1px solid var(--pb-border);
+  /* damier : montre la transparence du PNG */
+  background: repeating-conic-gradient(#2a2a2e 0 25%, #1c1c1f 0 50%) 0 0 / 20px 20px;
 }
 
 .text-list {
@@ -97,67 +95,7 @@
   font-family: var(--pb-font);
 }
 
-.modal-title {
-  font-size: 28px;
-  font-weight: 700;
-  margin-bottom: 8px;
-  text-align: center;
-}
-
-.modal-sub {
-  color: var(--pb-text-muted);
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.pin-dots {
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  margin-bottom: 16px;
-}
-
-.pin-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid var(--pb-accent);
-  transition: background 0.15s;
-
-  &.filled { background: var(--pb-accent); }
-}
-
-.pin-error {
-  color: #ff5555;
-  text-align: center;
-  font-size: 14px;
-  margin-bottom: 8px;
-}
-
-.pin-keypad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin: 24px 0;
-}
-
-.keypad-btn {
-  height: 72px;
-  border-radius: var(--pb-r-md);
-  background: var(--pb-surface);
-  border: 1px solid var(--pb-border);
-  color: var(--pb-text);
-  font-size: 24px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s;
-
-  &:hover { background: var(--pb-surface-hover); }
-  &:active { transform: scale(0.95); }
-  &:disabled { opacity: 0.3; }
-}
-
-.pin-actions, .settings-actions {
+.settings-actions {
   display: flex;
   gap: 16px;
   justify-content: flex-end;
@@ -192,17 +130,63 @@
   accent-color: var(--pb-accent);
 }
 
-.printer-block {
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid var(--pb-border);
+/* ── Onglets imprimante / appareil photo ── (voir IMPRESSION-FILE-ATTENTE.md) */
+.printer-state {
+  font-family: var(--pb-font-mono);
+  font-size: 13px;
+  color: var(--pb-text-muted);
+
+  &.ko { color: var(--pb-danger); }
+}
+
+.printer-blocked {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-sm);
+  background: rgba(232, 93, 93, 0.14);
+  color: var(--pb-danger);
+  font-size: 14px;
+}
+
+.printer-msg {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--pb-text-muted);
+}
+
+.printer-raw {
+  margin: 12px 0 0;
+  font-family: var(--pb-font-mono);
+  font-size: 11px;
+  color: var(--pb-text-faint);
+  word-break: break-word;
+}
+
+.job-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
 }
-.printer-head { display: flex; align-items: center; gap: 20px; }
-.printer-state { font-size: 15px; &.bad { color: var(--pb-danger); font-weight: 600; } }
-.printer-jobs { font-size: 14px; color: var(--pb-text-muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.job-chip { font-family: var(--pb-font-mono); font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--pb-surface); }
-.printer-msg { font-size: 14px; color: var(--pb-text-muted); }
+
+.job-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-r-sm);
+  font-size: 13px;
+}
+
+.job-id { font-family: var(--pb-font-mono); }
+.job-age { color: var(--pb-text-muted); }
+
+.test-shot {
+  display: block;
+  margin-top: 12px;
+  max-width: 360px;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: var(--pb-r-sm);
+}

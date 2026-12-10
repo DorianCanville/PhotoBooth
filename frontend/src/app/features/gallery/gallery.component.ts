@@ -1,7 +1,7 @@
-import { Component, OnChanges, signal, computed, inject, output, input } from '@angular/core';
+import { Component, OnChanges, OnDestroy, signal, computed, inject, output, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { StorageService, Photo } from '../../core/services/storage.service';
-import { PrintWatchService } from '../../core/services/print-watch.service';
+import { StorageService, Photo, PrinterStatus } from '../../core/services/storage.service';
+import { ThumbnailService } from '../../core/services/thumbnail.service';
 
 @Component({
   selector: 'app-gallery',
@@ -10,13 +10,12 @@ import { PrintWatchService } from '../../core/services/print-watch.service';
   templateUrl: './gallery.component.html',
   styleUrl: './gallery.component.scss',
 })
-export class GalleryComponent implements OnChanges {
+export class GalleryComponent implements OnChanges, OnDestroy {
   protected storage = inject(StorageService);
-  protected printWatch = inject(PrintWatchService);
+  private thumbs = inject(ThumbnailService);
 
   open = input(false);
   close = output<void>();
-  edit = output<Photo>();
   photosChanged = output<number>();
 
   photos = signal<Photo[]>([]);
@@ -25,6 +24,13 @@ export class GalleryComponent implements OnChanges {
   /** Id de la photo en cours d'impression (null = aucune). */
   printingId = signal<string | null>(null);
   printError = signal<string | null>(null);
+  /** Message d'avancement du tirage (envoyé / déjà en file). */
+  printMsg = signal<string | null>(null);
+  /** État réel de l'imprimante, rafraîchi tant que la galerie est ouverte. */
+  printer = signal<PrinterStatus | null>(null);
+
+  private watch?: number;
+  private lastQueued = -1;
 
   printedCount = computed(() => this.photos().filter(p => p.printed).length);
   selectedIndex = computed(() => {
@@ -33,8 +39,53 @@ export class GalleryComponent implements OnChanges {
   });
 
   ngOnChanges(): void {
-    if (this.open()) this.reload();
+    if (this.open()) {
+      this.reload();
+      this.startWatch();
+      // Rattrapage des miniatures manquantes : chaque tuile bascule sur sa
+      // miniature dès qu'elle est prête (sans recharger toute la liste).
+      void this.thumbs.backfill(u =>
+        this.photos.update(list => list.map(p => (p.id === u.id ? { ...p, ...u } : p))));
+    } else {
+      this.stopWatch();
+    }
   }
+
+  ngOnDestroy(): void { this.stopWatch(); }
+
+  // ── Suivi de l'imprimante ──────────────────────────────────────────────────
+  // `print` rend la main dès que CUPS accepte le travail : c'est ce sondage qui
+  // dit si le tirage est réellement sorti (voir electron/printer.js et
+  // IMPRESSION-FILE-ATTENTE.md, incident du 2026-09-09).
+  private startWatch(): void {
+    if (this.watch !== undefined) return;
+    void this.refreshPrinter();
+    this.watch = window.setInterval(() => void this.refreshPrinter(), 5000);
+  }
+
+  private stopWatch(): void {
+    if (this.watch === undefined) return;
+    clearInterval(this.watch);
+    this.watch = undefined;
+  }
+
+  private async refreshPrinter(): Promise<void> {
+    try {
+      const st = await this.storage.printerStatus();
+      this.printer.set(st);
+      // La file a bougé : un tirage est sorti (ou vient d'entrer) → les badges
+      // « imprimée » et les statuts des photos ont changé côté métadonnées.
+      if (st.queued !== this.lastQueued) {
+        this.lastQueued = st.queued;
+        await this.reload();
+      }
+    } catch {
+      this.printer.set(null);
+    }
+  }
+
+  /** Ce tirage est-il déjà dans la file ? (empêche le double appui) */
+  isQueued(p: Photo): boolean { return p.printStatus === 'queued'; }
 
   async reload(): Promise<void> {
     const list = await this.storage.getPhotos();
@@ -60,25 +111,37 @@ export class GalleryComponent implements OnChanges {
     if (this.printingId()) return;
     this.printingId.set(p.id);
     this.printError.set(null);
+    this.printMsg.set(null);
     try {
       // Imprime la version actuellement affichée (onglet « Avec déco » / « Sans déco »).
-      const r = await this.storage.print(p.id, this.viewTab());
-      // Mise à jour locale du badge « imprimée » : pas de rechargement complet.
-      const mark = (x: Photo): Photo => (x.id === p.id ? { ...x, printed: true } : x);
-      this.photos.update(list => list.map(mark));
-      this.selected.update(cur => (cur ? mark(cur) : cur));
-      void this.printWatch.watch(r.jobId);
-    } catch {
-      this.printError.set("Erreur d'impression — vérifie l'imprimante (papier, cartouche) ou débloque la file dans l'admin.");
+      const res = await this.storage.print(p.id, this.viewTab());
+      this.printMsg.set(
+        res.duplicate
+          ? 'Ce tirage est déjà en file — rien n\'a été ajouté.'
+          : 'Tirage envoyé à l\'imprimante (sortie dans ~45 s).'
+      );
+      this.lastQueued = -1; // force un rechargement au prochain sondage
+      await this.refreshPrinter();
+    } catch (e) {
+      // Message réel de l'imprimante (bloquée, arrêtée, file pleine…) plutôt
+      // qu'un « Erreur impression » opaque qui poussait à rappuyer.
+      this.printError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.printingId.set(null);
     }
   }
 
   photoFileUrl(p: Photo): string { return this.storage.getPhotoUrl(p.filename); }
-  /** Source de la grille : miniature si dispo (onglet décoré), sinon fichier plein. */
+  /**
+   * Source de la grille : TOUJOURS une miniature 480×320 quand elle existe
+   * (les deux onglets). Un JPEG plein (jusqu'à 6000 px) par tuile faisait
+   * saccader le défilement ; les manquantes sont générées par ThumbnailService.
+   */
   gridUrl(p: Photo): string {
-    if (this.viewTab() === 'raw') return this.photoRawUrl(p) ?? this.photoFileUrl(p);
+    if (this.viewTab() === 'raw') {
+      if (p.filenameThumbRaw) return this.storage.getPhotoUrl(p.filenameThumbRaw);
+      return this.photoRawUrl(p) ?? this.photoFileUrl(p);
+    }
     return p.filenameThumb ? this.storage.getPhotoUrl(p.filenameThumb) : this.photoFileUrl(p);
   }
   photoRawUrl(p: Photo): string | null {

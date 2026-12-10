@@ -1,42 +1,56 @@
-<div class="capture-root">
+<div class="capture-root" [class.exact]="exactPreview()">
 
   <!-- ── Fond gradient ── -->
   <div class="bg-grad"></div>
 
-  <!-- ── Cadre 4:3 (WYSIWYG, spéc §1.1) ──
-       Vidéo + calque de décos partagent EXACTEMENT le même rectangle 4:3, centré
-       (bandes noires autour). Les décos en % et leur taille (basée sur la largeur
-       du calque) tombent ainsi au même endroit/à la même échelle sur la photo
-       finale, que composePhoto recadre en 4:3 « cover ». -->
+  <!-- ── Cadre 3:2 plein écran (spéc §1.1, « cover » depuis le 2026-12-10 : ~8 % du
+       haut et du bas de la photo hors écran, plus de bandes noires) ──
+       Aperçu + calque de décos partagent EXACTEMENT le même rectangle 3:2,
+       centré, barres de boutons par-dessus. C'est le format natif
+       du Canon (6000×4000) et du tirage 10×15 : les décos en % et leur taille
+       (basée sur la largeur du calque) tombent au même endroit et à la même
+       échelle sur la photo finale.
+       Aperçu = live view du Canon (gphoto2), décodé et peint dans un <canvas>
+       par CameraService — pas d'<img> (plafond ~33 img/s, spéc §3ter). -->
+  <!-- .card-frame = ce que montre l'écran. Plein écran : tout l'écran.
+       Carte exacte (réglage, ou mode admin) : la carte 148×100 imprimée ;
+       le cadre 3:2 (.stage-frame) déborde alors de ses bords perdus. -->
+  <div class="card-frame">
   <div class="stage-frame">
-    <!-- Video — always in DOM -->
+    <!-- Aperçu HDMI (normal) : flux du boîtier de capture lu par getUserMedia
+         (60 i/s en 1080p). « cover » dans le cadre 3:2 = centre 3:2 du 16:9. -->
     <video
-      #videoEl
-      autoplay
-      playsinline
-      muted
+      #hdmiEl
       class="camera-feed"
-      [style.transform]="'scaleX(-1) rotate(' + camera.rotationDeg() + 'deg)'"
-      [style.opacity]="camera.ready() ? 1 : 0"
+      muted playsinline
+      [style.opacity]="camera.source() === 'hdmi' && camera.ready() ? 1 : 0"
     ></video>
+    <!-- Aperçu USB de secours : live view gphoto2 peint dans un canvas (§3ter). -->
+    <canvas
+      #videoEl
+      class="camera-feed"
+      [style.opacity]="camera.source() === 'usb' && camera.ready() ? 1 : 0"
+    ></canvas>
 
-    <!-- Decoration layer -->
-    @if (phase() === 'preview') {
+    <!-- Déco officielle (spéc §6) : visible aussi pendant le décompte, l'invité
+         pose avec ; masquée en revue (la photo la contient déjà). -->
+    @if (phase() !== 'review' && decoAllowed()) {
       <app-decoration-layer></app-decoration-layer>
     }
+  </div>
   </div>
 
   @if (!camera.ready() && !camera.error()) {
     <div class="camera-state">
       <div class="camera-state-icon">◉ ◉</div>
-      <div>Initialisation caméra…</div>
+      <div>Connexion à l'appareil photo…</div>
     </div>
   }
   @if (camera.error()) {
     <div class="camera-state">
       <div class="camera-state-icon">◉ ◉</div>
-      <div>Caméra indisponible — {{ camera.error() }}</div>
-      <div class="camera-state-hint">Autorise la webcam pour démarrer</div>
+      <div>Appareil photo indisponible</div>
+      <div class="camera-state-hint">{{ camera.error() }}</div>
     </div>
   }
 
@@ -47,8 +61,14 @@
     <div class="notice-toast" role="alert" (click)="notice.set(null)">{{ msg }}</div>
   }
 
+  <!-- ── Déclenchement en cours : l'aperçu est figé le temps que le Canon
+       prenne et transfère la photo (~1-3 s, spéc §12.3). ── -->
+  @if (camera.busy()) {
+    <div class="developing pb-glass">Développement…</div>
+  }
+
   <!-- ── Flash ── -->
-  @if (showFlash()) { <div class="pb-flash"></div> }
+  @if (flash() !== 'off') { <div class="pb-flash" [class.fading]="flash() === 'fade'"></div> }
 
   <!-- ── Countdown overlay ── -->
   @if ((phase() === 'countdown' || phase() === 'capturing') && countdownN() > 0) {
@@ -70,34 +90,6 @@
   @if (phase() === 'preview') {
     <div class="top-bar">
       <div class="top-bar-left">
-        <!-- Décoration -->
-        <button class="pb-pill-btn" [class.active]="showPicker()" (click)="showPicker.set(!showPicker())">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg>
-          @if (decoService.decorations().length > 0) {
-            Décorations ({{ decoService.decorations().length }})
-          } @else {
-            Décoration
-          }
-          @if (decoService.officialDeco()?.enabled) { · 🔒 }
-        </button>
-
-        @if (decoService.decorations().length > 0) {
-          <button class="pb-pill-btn danger" (click)="decoService.clear()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
-            Tout effacer ({{ decoService.decorations().length }})
-          </button>
-        }
-
-        @if (decoService.officialDeco()) {
-          <button class="pb-pill-btn" [class.active]="decoService.officialDeco()?.enabled" (click)="toggleOfficial()">
-            @if (decoService.officialDeco()?.enabled) {
-              🔒 Officielle ON
-            } @else {
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg> Officielle OFF
-            }
-          </button>
-        }
-
         @if (decoService.adminUnlocked()) {
           <button class="pb-pill-btn active" (click)="toggleAdmin()">🔓 Quitter admin</button>
           <button class="pb-pill-btn" (click)="openAdmin.emit()">⚙ Réglages</button>
@@ -107,6 +99,10 @@
       </div>
 
       <div class="top-bar-right">
+        <!-- Aperçu de secours (live view USB) : pas d'image HDMI (spéc §13.6). -->
+        @if (camera.source() === 'usb') {
+          <button class="pb-pill-btn source-warn" (click)="explainUsbFallback()">⚠ Aperçu USB</button>
+        }
         <button class="pb-pill-btn" (click)="openGallery.emit()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="1.5"/><path d="M3 17l5-4 4 3 4-5 5 6"/></svg>
           Galerie ({{ photoCount() }})
@@ -115,75 +111,44 @@
     </div>
   }
 
-  <!-- ── CONTROL DECK — expanded ── -->
-  @if (phase() === 'preview' && !controlsCollapsed() && !decoService.draftSticker()) {
-    <div class="control-deck pb-glass">
-      <!-- Left: Mode + Objectif -->
+  <!-- ── BARRE DE COMMANDES (bande du bas) ──
+       Posée SOUS le cadre photo, jamais dessus : l'invité voit toute la photo,
+       décos comprises (WYSIWYG). Mode à gauche, déclencheur au centre,
+       minuteur à droite. -->
+  @if (phase() === 'preview') {
+    <div class="control-deck">
       <div class="deck-left">
-        <div class="deck-col">
-          <span class="pb-label">Mode</span>
-          <div class="pb-chip-group">
-            @for (m of captureModes; track m) {
-              <button class="pb-chip" [class.active]="captureMode() === m" (click)="captureMode.set(m)">
-                @if (m === 'single') {
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="4"/></svg>
-                  Photo
-                } @else {
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="14" rx="1.5"/><path d="M7 3h13v13"/></svg>
-                  Rafale ×4
-                }
-              </button>
-            }
-          </div>
-        </div>
-        <div class="deck-col">
-          <span class="pb-label">Objectif</span>
-          <div class="pb-chip-group">
-            @for (l of lensModes; track l) {
-              <button class="pb-chip" [class.active]="lens() === l" [disabled]="camera.busy()" (click)="changeLens(l)">
-                {{ l === 'normal' ? 'Classique' : 'Grand angle' }}
-              </button>
-            }
-          </div>
-        </div>
-      </div>
-
-      <!-- Divider -->
-      <div class="deck-divider"></div>
-
-      <!-- Center: timer + shutter -->
-      <div class="deck-center">
-        <div class="timer-row">
-          @for (t of timerPresets; track t) {
-            <button class="timer-btn" [class.active]="timerSeconds() === t" (click)="timerSeconds.set(t)">{{ t }}s</button>
-          }
-        </div>
-        <button class="shutter-btn" (click)="triggerCapture()" [disabled]="!camera.ready()">
-          <div class="shutter-inner">
-            @if (captureMode() === 'burst') {
-              <span class="shutter-label">×4</span>
-            } @else {
-              <div class="shutter-dot"></div>
-            }
-          </div>
+      <!-- Déco officielle facultative : l'invité l'affiche ou non (spéc §6).
+           Absente si pas de déco ou si l'admin l'a rendue obligatoire. -->
+      @if (decoService.guestCanToggle() && captureMode() === 'single') {
+        <button class="deco-toggle" [class.on]="decoService.guestShowsOfficial()"
+          (click)="decoService.toggleGuest()"
+          [attr.aria-pressed]="decoService.guestShowsOfficial()"
+          [attr.aria-label]="decoService.guestShowsOfficial() ? 'Retirer la décoration' : 'Afficher la décoration'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z"/>
+            <path d="M18.5 15l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/>
+            <path d="M5.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>
+            @if (!decoService.guestShowsOfficial()) { <path class="slash" d="M3 3l18 18"/> }
+          </svg>
         </button>
+      }
+      <div class="pb-chip-group deck-mode">
+        @for (m of captureModes; track m) {
+          <button class="pb-chip" [class.active]="captureMode() === m" (click)="captureMode.set(m)">
+            @if (m === 'single') {
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="4"/></svg>
+              Photo
+            } @else {
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="14" rx="1.5"/><path d="M7 3h13v13"/></svg>
+              Rafale ×4
+            }
+          </button>
+        }
+      </div>
       </div>
 
-      <!-- Collapse button -->
-      <button class="collapse-btn" (click)="controlsCollapsed.set(true)" aria-label="Réduire les contrôles">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-    </div>
-  }
-
-  <!-- ── CONTROL DECK — collapsed ── -->
-  @if (phase() === 'preview' && controlsCollapsed() && !decoService.draftSticker()) {
-    <div class="control-deck-mini pb-glass">
-      <button class="pb-btn" (click)="controlsCollapsed.set(false)">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
-        Réglages
-      </button>
-      <button class="shutter-btn shutter-sm" (click)="triggerCapture()" [disabled]="!camera.ready()">
+      <button class="shutter-btn" (click)="triggerCapture()" [disabled]="!camera.ready()" aria-label="Prendre la photo">
         <div class="shutter-inner">
           @if (captureMode() === 'burst') {
             <span class="shutter-label">×4</span>
@@ -192,36 +157,11 @@
           }
         </div>
       </button>
-      <div class="mini-info">{{ timerSeconds() }}s · {{ captureMode() === 'burst' ? '×4' : '1' }}</div>
-    </div>
-  }
 
-  <!-- ── Decoration picker panel ── -->
-  @if (showPicker() && phase() === 'preview' && !decoService.draftSticker()) {
-    <app-decoration-picker
-      (close)="showPicker.set(false)"
-      (importSticker)="onImportSticker($event)"
-      (editSticker)="onEditSticker($event)"
-      (openOfficial)="onOpenOfficial()"
-    ></app-decoration-picker>
-  }
-
-  <!-- ── Admin sticker placement panel ── -->
-  @if (decoService.draftSticker(); as draft) {
-    <div class="draft-panel pb-glass">
-      <div class="draft-info">
-        <div class="draft-eyebrow">🔓 MODE ADMIN — {{ draft.editId ? 'MODIFICATION' : 'PLACEMENT' }}</div>
-        <div class="draft-name">{{ draft.editId ? 'Modifie' : 'Place' }} « {{ draft.label }} »</div>
-      </div>
-      <div class="draft-divider"></div>
-      <button class="draft-lock" (click)="toggleDraftLock()">
-        <span class="draft-switch" [class.on]="draft.lockedPosition"><span class="draft-knob"></span></span>
-        <span>Verrouiller position {{ draft.lockedPosition ? '🔒' : '🔓' }}</span>
-      </button>
-      <div class="draft-divider"></div>
-      <div class="draft-actions">
-        <button class="pb-btn" (click)="cancelDraft()">Annuler</button>
-        <button class="pb-btn primary" (click)="validateDraft()">✓ {{ draft.editId ? 'Enregistrer' : 'Valider le sticker' }}</button>
+      <div class="timer-row deck-timer">
+        @for (t of timerPresets; track t) {
+          <button class="timer-btn" [class.active]="timerSeconds() === t" (click)="timerSeconds.set(t)">{{ t }}s</button>
+        }
       </div>
     </div>
   }
@@ -229,21 +169,11 @@
   <!-- ── PIN modal ── -->
   @if (pinOpen()) {
     <app-pin-modal
-      [title]="pinPurpose() === 'official' ? 'Décoration officielle' : 'Mode admin'"
-      [subtitle]="pinPurpose() === 'official' ? 'Entre le code admin pour gérer la décoration officielle' : 'Entre le code admin pour importer des stickers, gérer les textes et la décoration officielle'"
+      title="Mode admin"
+      subtitle="Entre le code admin pour placer la décoration officielle et ouvrir les réglages"
       (success)="onPinSuccess()"
       (cancel)="pinOpen.set(false)"
     ></app-pin-modal>
-  }
-
-  <!-- ── Official decoration editor ── -->
-  @if (officialEditorOpen()) {
-    <app-official-editor
-      [current]="decoService.officialDeco()"
-      (save)="saveOfficial($event)"
-      (remove)="removeOfficial()"
-      (close)="officialEditorOpen.set(false)"
-    ></app-official-editor>
   }
 
   <!-- ── REVIEW ── -->
@@ -251,27 +181,16 @@
     <div class="review-overlay">
       <div class="review-inner">
         <div class="review-header">
-          <div class="pb-label">{{ captureMode() === 'burst' ? 'Rafale' : 'Photo' }}</div>
-          <div class="review-title">Tu {{ capturedPhotos().length > 1 ? 'les' : 'la' }} gardes ?</div>
+          <div class="pb-label">{{ captureMode() === 'burst' ? 'Photomaton' : 'Photo' }}</div>
+          <div class="review-title">Tu la gardes ?</div>
         </div>
 
+        <!-- Carte EXACTE (spéc §1.1) : bords perdus retirés, ratio 148×100 —
+             photo simple ou photomaton, tel qu'imprimé. -->
         <div class="review-stage">
-          @if (capturedPhotos().length === 1) {
+          @if (capturedPhotos()[0]; as p) {
             <div class="review-frame">
-              <img [src]="capturedPhotos()[0].previewUrl" class="review-thumb" decoding="async" />
-            </div>
-          } @else if (zoomIdx() !== null && capturedPhotos()[zoomIdx()!]; as z) {
-            <button class="review-frame zoomed" (click)="zoomIdx.set(null)" aria-label="Revenir aux photos">
-              <img [src]="z.previewUrl" class="review-thumb" decoding="async" />
-              <span class="review-back">‹ Retour aux {{ capturedPhotos().length }} photos</span>
-            </button>
-          } @else {
-            <div class="review-grid">
-              @for (p of capturedPhotos(); track $index) {
-                <button class="review-cell" (click)="zoomIdx.set($index)" [attr.aria-label]="'Agrandir la photo ' + ($index + 1)">
-                  <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
-                </button>
-              }
+              <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
             </div>
           }
         </div>
@@ -289,6 +208,13 @@
             }
           </button>
         </div>
+
+        @if (shotError(); as err) {
+          <div class="review-print-error" role="alert">
+            <strong>{{ err.message }} — photo prise depuis l'aperçu</strong>
+            <span>Cause probable : {{ err.hint }}</span>
+          </div>
+        }
 
         <button class="review-cancel" [disabled]="saving()" (click)="retakeAll()">Annuler la prise</button>
       </div>

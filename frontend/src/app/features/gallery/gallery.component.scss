@@ -5,7 +5,7 @@
   z-index: 20;
   display: flex;
   flex-direction: column;
-  background: rgba(14,14,16,0.98); /* quasi opaque : pas de backdrop-filter */
+  background: #0e0e10; /* opaque : pas de backdrop-filter, l'aperçu derrière n'est plus mélangé */
   color: var(--pb-text);
   opacity: 0;
   transform: translateY(24px);
@@ -116,6 +116,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Couche composée dédiée : le défilement ne repeint pas l'en-tête. */
+  will-change: scroll-position;
   padding: 24px 32px 32px;
 }
 
@@ -131,9 +134,11 @@
 
 .tile {
   position: relative;
+  /* Hors écran : ni mise en page ni peinture tant que la tuile n'est pas visible. */
+  content-visibility: auto;
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
   overflow: hidden;
   background: var(--pb-surface);
   border: 1px solid var(--pb-border);
@@ -194,7 +199,7 @@
 .viewer-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0,0,0,0.97);
+  background: #0b0b0d; /* opaque : la galerie ne doit pas transparaître */
   display: flex;
   flex-direction: column;
   z-index: 120;
@@ -274,4 +279,22 @@
   font-size: 12px;
   color: #6fcf86;
   letter-spacing: 0.06em;
+}
+.print-msg { color: var(--pb-text-muted); font-size: 14px; }
+
+/* État imprimante. Pas de backdrop-filter ici (règle n°3 de CLAUDE.md) : la
+   galerie se superpose à l'aperçu caméra, qui reste monté derrière. */
+.printer-banner {
+  margin: 10px 16px 0;
+  padding: 10px 14px;
+  border-radius: var(--pb-r-sm);
+  font-family: var(--pb-font-ui);
+  font-size: 13px;
+  background: var(--pb-surface);
+  color: var(--pb-text-muted);
+
+  &.blocked {
+    background: rgba(220, 60, 60, 0.16);
+    color: var(--pb-danger);
+  }
 }
