@@ -298,3 +298,21 @@
     color: var(--pb-danger);
   }
 }
+
+/* ── Confirmation de suppression ── (fond opaque, jamais de flou : §3quater) */
+.delete-ask {
+  width: 560px;
+  background: #161618;
+  text-align: center;
+
+  img { width: 300px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--pb-r-md); }
+  h3 { margin-top: 24px; font-size: 26px; font-weight: 600; }
+  p { margin-top: 10px; font-size: 17px; color: var(--pb-text-muted); }
+}
+.delete-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 28px;
+  .pb-btn { min-height: 64px; font-size: 18px; font-weight: 600; }
+}

@@ -244,10 +244,10 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 | Élément | Spécifié | État actuel |
 |---|---|---|
 | **Un seul stockage** *(2026-12-23, demande)* | Les photos vivent dans le dossier `Photos PhotoBooth` du Bureau **ou** de la clé USB ; la **galerie et l'impression lisent directement ce dossier**. Plus de bibliothèque interne (`Application/<uuid>.jpg` + `metadata.json`). | ✅ `electron/library.js` |
-| Rangement | `<journée>/avec-deco/AAAA-MM-JJ_HHhMMmSS.jpg` et `<journée>/sans-deco/` (même nom ; photomaton : les 4 originaux `-1`…`-4`). `_2`, `_3`… si même seconde. **Journée = de midi à midi** : une photo du 24/12 à 2 h va dans `2026-12-23`. | ✅ |
+| Rangement | `<journée>/avec-deco/AAAA-MM-JJ_HHhMMmSS.jpg` et `<journée>/sans-deco/` (même nom ; photomaton : les 4 originaux `-1`…`-4`). **Photo prise sans déco : une seule image, dans `sans-deco/`** *(2026-12-23 ; avant : la même image dans les deux dossiers)*. `_2`, `_3`… si même seconde. **Journée = de midi à midi** : une photo du 24/12 à 2 h va dans `2026-12-23`. | ✅ |
 | Accessoires | `.photobooth/` dans le même dossier : `photos.json` (états d'impression, photomaton) et `thumbs/`. Facultatifs : sans eux les photos s'affichent quand même. | ✅ |
 | Sortie | **3:2** — format natif du Canon (6000×4000), largeur bornée à [1620, 4000] px → **4000×2667** ; photo de secours (live view) ≥ 1620×1080 | ✅ 2026-11-28 |
-| **Suppression en galerie** | Efface les fichiers du stockage lu ; en « Les deux », aussi sur l'autre. | ✅ 2026-12-23 |
+| **Suppression en galerie** | Après **confirmation** *(2026-12-23)*. Efface les fichiers du stockage lu ; en « Les deux », aussi sur l'autre. | ✅ 2026-12-23 |
 | **Choix du stockage** *(2026-12-23)* | Réglage `photoDest` : `pc` (défaut) = lire et écrire sur le Bureau ; `usb` = lire et écrire sur la clé, **rien sur le PC** ; `both` = écrire sur les deux, lire sur le PC. `usb`/`both` proposés seulement si une clé est détectée. **Une photo n'est jamais perdue** : clé absente, pleine ou en erreur → écriture (et lecture) sur le PC, signalée dans l'onglet. | ✅ 2026-12-23 |
 | **Rétention** | Pas de limite auto. **Purge manuelle en admin** : « tout effacer » et/ou « effacer avant une date ». | 🔧 à implémenter |
 
@@ -259,7 +259,9 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 - **Plus de ré-édition** *(2026-12-10)* : l'éditeur servait à ajouter des
   stickers à une photo existante ; retiré avec les stickers. Chaque photo a
   déjà sa version décorée et sa version brute.
-- Visualisation deco / brut conservée (onglets).
+- Visualisation deco / brut conservée (onglets). *(2026-12-23)* Dans la
+  visionneuse, **pas de bascule** si la photo n'a qu'une version (prise sans
+  déco, photomaton).
 
 ## 8. Impression
 

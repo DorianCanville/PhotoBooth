@@ -48,7 +48,9 @@
 @if (selected(); as sel) {
   <div class="viewer-overlay">
     <div class="viewer-header">
-      <div class="gallery-tabs">
+      <!-- Une seule version (sans déco, photomaton) : rien à basculer. La place
+           reste réservée pour ne pas décaler le compteur. -->
+      <div class="gallery-tabs" [style.visibility]="sel.filenameRaw ? 'visible' : 'hidden'">
         <button class="tab-btn" [class.active]="viewTab() === 'deco'" (click)="viewTab.set('deco')">Avec déco</button>
         <button class="tab-btn" [class.active]="viewTab() === 'raw'" (click)="viewTab.set('raw')">Sans déco</button>
       </div>
@@ -86,12 +88,26 @@
           Tirage en cours…
         } @else {
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
-          {{ viewTab() === 'raw' ? 'Imprimer (sans déco)' : 'Imprimer (avec déco)' }}
+          {{ !sel.filenameRaw ? 'Imprimer' : viewTab() === 'raw' ? 'Imprimer (sans déco)' : 'Imprimer (avec déco)' }}
         }
       </button>
       @if (sel.printed && printingId() !== sel.id) { <span class="printed-chip">Déjà imprimée</span> }
       @if (printMsg() && !printError()) { <span class="print-msg">{{ printMsg() }}</span> }
-      <button class="pb-btn danger push-right" (click)="deletePhoto(sel)">Supprimer</button>
+      <button class="pb-btn danger push-right" (click)="confirmDelete.set(sel)">Supprimer</button>
     </div>
+
+    @if (confirmDelete(); as del) {
+      <div class="pb-modal-overlay" (click)="confirmDelete.set(null)">
+        <div class="pb-modal delete-ask" role="alertdialog" aria-label="Confirmer la suppression" (click)="$event.stopPropagation()">
+          <img [src]="gridUrl(del)" alt="" />
+          <h3>Supprimer cette photo ?</h3>
+          <p>Elle sera effacée définitivement{{ del.filenameRaw ? ', avec et sans déco' : '' }}.</p>
+          <div class="delete-actions">
+            <button class="pb-btn" (click)="confirmDelete.set(null)">Annuler</button>
+            <button class="pb-btn danger" (click)="deletePhoto(del)">Supprimer</button>
+          </div>
+        </div>
+      </div>
+    }
   </div>
 }

@@ -3,6 +3,7 @@
 // La galerie lit directement ces dossiers :
 //   <journée midi→midi>/avec-deco/AAAA-MM-JJ_HHhMMmSS.jpg      photo décorée
 //   <journée>/sans-deco/<même nom>.jpg                         photo brute
+//     (photo prise SANS déco : seulement dans sans-deco/, jamais en double)
 //   <journée>/sans-deco/<même nom>-1.jpg … -4.jpg              photomaton
 //   .photobooth/photos.json   états d'impression, photomaton (accessoire)
 //   .photobooth/thumbs/       miniatures (régénérées si absentes)
@@ -91,7 +92,8 @@ function takenAt(base) {
 }
 const thumbName = (base, raw) => `${base}${raw ? '_sans' : ''}.jpg`;
 
-/** Fichiers d'une journée, regroupés par photo : base → { deco, raw, extras }. */
+/** Fichiers d'une journée, regroupés par photo : base → { deco, raw, extras }.
+ *  `deco` null = photo prise sans déco (elle n'existe que dans sans-deco/). */
 async function dayFiles(root, day) {
   const [decos, raws] = await Promise.all([DECO, RAW].map((d) => names(path.join(root, day, d)).then(jpgs)));
   const map = new Map();
@@ -99,6 +101,7 @@ async function dayFiles(root, day) {
   for (const f of raws) {
     const b = stem(f);
     if (map.has(b)) map.get(b).raw = f;
+    else if (NAME.test(b)) map.set(b, { deco: null, raw: f, extras: [] });
     else { const m = /^(.+)-\d$/.exec(b); if (m && map.has(m[1])) map.get(m[1]).extras.push(f); }
   }
   return map;
@@ -106,15 +109,15 @@ async function dayFiles(root, day) {
 function toPhoto(store, day, base, f, info, thumbs) {
   const at = (dir, file) => `${store}/${day}/${dir}/${file}`;
   const thumb = (raw) => (thumbs.has(thumbName(base, raw)) ? `${store}/${META}/thumbs/${thumbName(base, raw)}` : undefined);
-  // Photomaton : pas de version brute du montage, les originaux sont à part.
-  const montage = !f.raw && f.extras.length > 0;
   return {
     printed: false, ...info,
     id: `${store}:${day}/${base}`,
-    filename: at(DECO, f.deco),
-    filenameRaw: f.raw ? at(RAW, f.raw) : montage ? at(DECO, f.deco) : undefined,
+    filename: f.deco ? at(DECO, f.deco) : at(RAW, f.raw),
+    // Version SANS déco d'une photo décorée ; absent s'il n'y a qu'une version
+    // (photo prise sans déco, photomaton) → pas de bascule en galerie.
+    filenameRaw: f.deco && f.raw ? at(RAW, f.raw) : undefined,
     filenameThumb: thumb(false),
-    filenameThumbRaw: montage ? thumb(false) : thumb(true),
+    filenameThumbRaw: f.deco && f.raw ? thumb(true) : undefined,
     createdAt: takenAt(base).toISOString(),
   };
 }
@@ -161,13 +164,16 @@ async function saveTo(store, date, { deco, raw, thumb, thumbRaw, extras, page })
     .map((f) => stem(f).replace(/-\d$/, (x, i) => (i > 10 ? '' : x))));
   let base = stamp;
   for (let i = 2; taken.has(base); i++) base = `${stamp}_${i}`;
+  const burst = !!(extras && extras.length);
+  // Sans déco, les deux versions sont la même image : une seule est écrite.
+  const plain = !burst && has(raw) && Buffer.compare(raw, deco) === 0;
   const files = [
-    [path.join(day, DECO, `${base}.jpg`), deco],
-    ...(extras && extras.length
+    [path.join(day, DECO, `${base}.jpg`), plain ? null : deco],
+    ...(burst
       ? extras.map((b, i) => [path.join(day, RAW, `${base}-${i + 1}.jpg`), b])
       : [[path.join(day, RAW, `${base}.jpg`), raw]]),
     [path.join(META, 'thumbs', thumbName(base, false)), thumb],
-    [path.join(META, 'thumbs', thumbName(base, true)), extras && extras.length ? null : thumbRaw],
+    [path.join(META, 'thumbs', thumbName(base, true)), burst || plain ? null : thumbRaw],
   ].filter(([, b]) => has(b));
   const written = [];
   try {
@@ -219,12 +225,15 @@ async function doSave(parts) {
   return photo;
 }
 
+/** Fichiers d'une photo, relatifs à la racine. */
+const filesOf = (day, f) => [...(f.deco ? [path.join(day, DECO, f.deco)] : []),
+  ...[f.raw, ...f.extras].filter(Boolean).map((x) => path.join(day, RAW, x))];
+
 async function removeFrom(store, day, base) {
   const root = await rootOf(store);
   const f = (await dayFiles(root, day)).get(base);
   if (!f) return false;
-  const files = [path.join(DECO, f.deco), ...[f.raw, ...f.extras].filter(Boolean).map((x) => path.join(RAW, x))];
-  for (const x of files) await fsp.rm(path.join(root, day, x), { force: true });
+  for (const x of filesOf(day, f)) await fsp.rm(path.join(root, x), { force: true });
   for (const r of [false, true]) await fsp.rm(path.join(root, META, 'thumbs', thumbName(base, r)), { force: true });
   await updateIndex(root, (idx) => { delete idx[base]; });
   // Journée vidée : retirer ses dossiers (rmdir refuse un dossier non vide).
@@ -268,8 +277,6 @@ async function averageBytes() {
 // ── PC → clé, par soirée ─────────────────────────────────────────────────────
 const progress = { done: 0, total: 0 };
 const checkDays = (days) => [...new Set(days)].filter((d) => DAY.test(d));
-const filesOf = (day, f) => [path.join(day, DECO, f.deco),
-  ...[f.raw, ...f.extras].filter(Boolean).map((x) => path.join(day, RAW, x))];
 
 /** Soirées présentes sur le PC : nombre de photos, première et dernière photo, déjà copiées. */
 async function days() {

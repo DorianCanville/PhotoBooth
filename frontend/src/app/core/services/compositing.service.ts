@@ -222,7 +222,8 @@ export class CompositingService {
     // Miniature du brut AVANT les décorations (onglet « Sans déco » de la galerie).
     const thumbRawP = this.toJpegBlob(this.thumbOf(canvas, outW, outH), 0.8);
     for (const d of decos) this.drawDecoration(ctx, d, outW, outH);
-    const decoP = this.toJpegBlob(canvas, 0.95);
+    // Sans déco : MÊME image, encodée une fois et enregistrée une seule fois (spéc §7).
+    const decoP = decos.length ? this.toJpegBlob(canvas, 0.95) : rawP;
     const thumbP = this.toJpegBlob(this.thumbOf(canvas, outW, outH), 0.8);
 
     const [raw, deco, thumb, thumbRaw] = await Promise.all([rawP, decoP, thumbP, thumbRawP]);

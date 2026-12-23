@@ -4,6 +4,8 @@ import { CompositingService, type ComposedPhoto } from './compositing.service';
 export interface Photo {
   id: string;
   filename: string;
+  /** Version sans déco. Absente s'il n'existe qu'une version (photo prise sans
+   *  déco, photomaton) : pas de bascule en galerie. */
   filenameRaw?: string;
   /** Miniature 3:2 ~480 px de la version décorée (absente sur les anciennes photos). */
   filenameThumb?: string;

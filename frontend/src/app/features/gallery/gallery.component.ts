@@ -24,6 +24,8 @@ export class GalleryComponent implements OnChanges, OnDestroy {
   /** Id de la photo en cours d'impression (null = aucune). */
   printingId = signal<string | null>(null);
   printError = signal<string | null>(null);
+  /** Photo dont la suppression attend une confirmation. */
+  confirmDelete = signal<Photo | null>(null);
   /** Message d'avancement du tirage (envoyé / déjà en file). */
   printMsg = signal<string | null>(null);
   /** État réel de l'imprimante, rafraîchi tant que la galerie est ouverte. */
@@ -101,8 +103,16 @@ export class GalleryComponent implements OnChanges, OnDestroy {
 
   closeViewer(): void { this.selected.set(null); }
 
+  /** Après confirmation seulement : efface le vrai fichier (spéc §7). */
   async deletePhoto(p: Photo): Promise<void> {
-    await this.storage.deletePhoto(p.id);
+    this.confirmDelete.set(null);
+    try {
+      await this.storage.deletePhoto(p.id);
+    } catch (e) {
+      console.error('[Galerie] suppression échouée :', e);
+      this.printError.set("La photo n'a pas pu être supprimée.");
+      return;
+    }
     await this.reload();
     if (this.selected()?.id === p.id) this.selected.set(null);
   }
@@ -114,7 +124,7 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     this.printMsg.set(null);
     try {
       // Imprime la version actuellement affichée (onglet « Avec déco » / « Sans déco »).
-      const res = await this.storage.print(p, this.viewTab());
+      const res = await this.storage.print(p, p.filenameRaw ? this.viewTab() : 'deco');
       this.printMsg.set(
         res.duplicate
           ? 'Ce tirage est déjà en file — rien n\'a été ajouté.'
@@ -138,7 +148,7 @@ export class GalleryComponent implements OnChanges, OnDestroy {
    * saccader le défilement ; les manquantes sont générées par ThumbnailService.
    */
   gridUrl(p: Photo): string {
-    if (this.viewTab() === 'raw') {
+    if (this.viewTab() === 'raw' && p.filenameRaw) {
       if (p.filenameThumbRaw) return this.storage.getPhotoUrl(p.filenameThumbRaw);
       return this.photoRawUrl(p) ?? this.photoFileUrl(p);
     }
