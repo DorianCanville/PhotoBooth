@@ -92,10 +92,12 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   async ngAfterViewInit(): Promise<void> {
     // Réglage d'aperçu (plein écran / carte exacte) avant d'ouvrir le flux.
+    let s: Record<string, unknown> = {};
     try {
-      const s = await this.storage.getSettings();
+      s = await this.storage.getSettings();
       this.camera.fullScreenPreview.set(s['previewFullScreen'] !== false);
-    } catch { /* réglages illisibles : plein écran */ }
+    } catch { /* réglages illisibles : plein écran, volumes par défaut */ }
+    this.audio.init(s);
     void this.camera.start(this.videoElRef.nativeElement, this.hdmiElRef.nativeElement);
   }
 
@@ -128,8 +130,13 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     if (this.phase() !== 'preview') return;
     this.phase.set('countdown');
 
+    // Chiffre et bip partent ENSEMBLE : N affiché = bip de N (spéc §4bis).
     let remaining = this.timerSeconds();
-    this.countdownN.set(remaining);
+    const show = () => {
+      this.countdownN.set(remaining);
+      if (remaining > 0) this.audio.countdownBeep(remaining);
+    };
+    show();
 
     // Déclenchement à la FIN du décompte (spéc §4, révisée le 2026-12-06) :
     // avec l'aperçu HDMI, l'obturation suit l'ordre de ~0,3-0,5 s seulement,
@@ -137,9 +144,8 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     // délai du live view USB.)
     await new Promise<void>(resolve => {
       const tick = setInterval(() => {
-        this.audio.countdownBeep(remaining);
         remaining--;
-        this.countdownN.set(remaining);
+        show();
         if (remaining <= 0) { clearInterval(tick); resolve(); }
       }, 1000);
     });
@@ -219,7 +225,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
         // commence qu'une fois la photo précédente rapatriée.
         for (let n = 2; n > 0; n--) {
           this.countdownN.set(n);
-          this.audio.beep(880, 0.06);
+          this.audio.countdownBeep(n);
           await new Promise(r => setTimeout(r, 900));
         }
         this.countdownN.set(0);

@@ -9,6 +9,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             @switch (t.id) {
               @case ('deco') { <rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-4 4 3 3-3 4 4"/> }
+              @case ('sound') { <path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/> }
               @case ('camera') { <path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="4"/> }
               @case ('printer') { <path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/> }
               @case ('storage') { <rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/> }
@@ -69,6 +70,33 @@
                 </div>
               </div>
             }
+          </div>
+        </div>
+      }
+
+      <!-- SON (spéc §4bis) : on entend le niveau en relâchant le curseur. -->
+      @if (activeTab() === 'sound') {
+        <div class="tab-content">
+          <h2>Son</h2>
+          <div class="row volume-row">
+            <span class="row-text">
+              <span class="row-label">Décompte</span>
+              <span class="row-hint">Le bip à chaque chiffre.</span>
+            </span>
+            <input type="range" class="volume" min="0" max="100" step="5" aria-label="Décompte"
+              [value]="audio.countdownVolume()" [style.--v.%]="audio.countdownVolume()"
+              (input)="setVolume('countdown', $any($event.target).value)" (change)="saveVolume('countdown')" />
+            <span class="volume-val">{{ audio.countdownVolume() ? audio.countdownVolume() + ' %' : 'Coupé' }}</span>
+          </div>
+          <div class="row volume-row">
+            <span class="row-text">
+              <span class="row-label">Déclencheur</span>
+              <span class="row-hint">Le clic au moment de la photo.</span>
+            </span>
+            <input type="range" class="volume" min="0" max="100" step="5" aria-label="Déclencheur"
+              [value]="audio.shutterVolume()" [style.--v.%]="audio.shutterVolume()"
+              (input)="setVolume('shutter', $any($event.target).value)" (change)="saveVolume('shutter')" />
+            <span class="volume-val">{{ audio.shutterVolume() ? audio.shutterVolume() + ' %' : 'Coupé' }}</span>
           </div>
         </div>
       }

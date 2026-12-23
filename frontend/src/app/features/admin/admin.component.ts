@@ -3,9 +3,10 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StorageService, PrinterStatus, PhotoDest, PcDay, StorageSpace, StorageStatus } from '../../core/services/storage.service';
 import { DecorationService } from '../../core/services/decoration.service';
+import { AudioService } from '../../core/services/audio.service';
 import { CameraService } from '../../core/services/camera.service';
 
-type AdminTab = 'deco' | 'camera' | 'printer' | 'storage';
+type AdminTab = 'deco' | 'sound' | 'camera' | 'printer' | 'storage';
 
 @Component({
   selector: 'app-admin',
@@ -18,12 +19,14 @@ export class AdminComponent implements OnInit, OnDestroy {
   protected storage = inject(StorageService);
   protected decoService = inject(DecorationService);
   protected camera = inject(CameraService);
+  protected audio = inject(AudioService);
 
   close = output<void>();
 
   activeTab = signal<AdminTab>('deco');
   readonly tabs: { id: AdminTab; label: string }[] = [
     { id: 'deco', label: 'Affichage et déco' },
+    { id: 'sound', label: 'Son' },
     { id: 'camera', label: 'Appareil photo' },
     { id: 'printer', label: 'Imprimante' },
     { id: 'storage', label: 'Stockage' },
@@ -309,6 +312,21 @@ export class AdminComponent implements OnInit, OnDestroy {
     this.previewFull.set(full);
     this.camera.fullScreenPreview.set(full);
     await this.storage.saveSettings({ previewFullScreen: full });
+  }
+
+  // ── Son (spéc §4bis) ──────────────────────────────────────────────────────
+  setVolume(which: 'countdown' | 'shutter', value: string): void {
+    (which === 'countdown' ? this.audio.countdownVolume : this.audio.shutterVolume).set(Number(value));
+  }
+
+  /** Curseur relâché : on enregistre et on fait entendre le nouveau niveau. */
+  async saveVolume(which: 'countdown' | 'shutter'): Promise<void> {
+    if (which === 'countdown') this.audio.countdownBeep(3);
+    else this.audio.shutterClick();
+    await this.storage.saveSettings({
+      volumeCountdown: this.audio.countdownVolume(),
+      volumeShutter: this.audio.shutterVolume(),
+    });
   }
 
   /** « Éditer » : retour à l'aperçu, cette seule déco modifiable (spéc §6). */

@@ -78,6 +78,9 @@ const SETTINGS_DEFAULTS = {
   previewFullScreen: true,
   // Photos : 'pc' (Bureau), 'usb' (clé) ou 'both' (spéc §7).
   photoDest: 'pc',
+  // Volumes en % (Réglages → Son, spéc §4bis) ; 0 = coupé.
+  volumeCountdown: 50,
+  volumeShutter: 50,
 };
 
 function readSettings() {

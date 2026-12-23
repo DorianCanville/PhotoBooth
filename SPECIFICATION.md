@@ -196,6 +196,18 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   (échec sans secours) : case grise.
 - Chaque capture produit deux JPEG (qualité 0.95) : avec décorations + brut.
 
+## 4bis. Sons *(2026-12-23)*
+
+- **Bip du décompte : en même temps que son chiffre** (N affiché = bip de N, le
+  premier compris ; aigu à partir de 3). Mesuré : ≤ 5 ms entre l'ordre du bip et
+  le chiffre, + ~32 ms de sortie HDMI. *(Avant : le bip de N partait 1 s trop
+  tard, avec le chiffre N−1.)*
+- La sortie son reste **ouverte en permanence** (signal inaudible) : au repos,
+  PipeWire met la sortie HDMI en veille et le premier bip se perdait ou tardait.
+- **Volumes** : Réglages → « Son », un curseur pour le décompte et un pour le
+  déclencheur, 0 à 100 % (0 = coupé, 50 % = niveau d'origine). On entend le
+  niveau en relâchant. Clés `volumeCountdown` et `volumeShutter`.
+
 ## 5. Filtres
 
 - **Aucun filtre.** La fonctionnalité de filtres a été retirée (décision
