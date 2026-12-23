@@ -87,7 +87,7 @@ Ces règles ne doivent pas être violées sans décision explicite :
 | Affichage | HDMI : **`<video>`** ; secours USB : **`<canvas>`** (décodage `createImageBitmap`). **Pas d'`<img>`** (voir §3ter). **Ne jamais relire les pixels du `<video>` en continu** (§13.6) |
 | Photo | **Déclenchement réel** par USB (`eosremoterelease=Immediate`, 24 MP, timeout 10 s). Aperçu HDMI maintenu (noir ~0,25 s à l'obturation) ; aperçu USB de secours suspendu puis relancé |
 | Secours | Échec du déclenchement → photo depuis la **dernière image de l'aperçu** + message d'erreur traduit (§13.5) |
-| Miroir | *(Révisé le 2026-12-06, décision commanditaire : « retire tous les miroirs, on les remettra petit à petit »)* **AUCUN miroir** : aperçu et photo à l'endroit, décos exactement à leur place. *(Historique : aperçu + photo en miroir jusqu'au 2026-12-06.)* |
+| Miroir | *(Révisé le 2026-12-23, demande)* **Aperçu en direct en miroir** (l'invité se voit comme dans une glace) ; photo, revue, galerie et tirage **à l'endroit** ; décos jamais inversées, même place à l'écran et sur la photo. *(Avant, 2026-12-06, décision commanditaire : « retire tous les miroirs, on les remettra petit à petit »)* **AUCUN miroir** : aperçu et photo à l'endroit, décos exactement à leur place. *(Historique : aperçu + photo en miroir jusqu'au 2026-12-06.)* |
 | Mise au point | `continuousaf=On` (AF continu, aperçu net) posé à chaque passage en HDMI + AF (`autofocusdrive=1`) juste avant chaque photo |
 | Rotation | aucune (réglage retiré le 2026-12-10) |
 | Latence | Aucune mise en file : seule la dernière image reçue est décodée |
@@ -260,7 +260,8 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 | Accessoires | `.photobooth/` dans le même dossier : `photos.json` (états d'impression, photomaton) et `thumbs/`. Facultatifs : sans eux les photos s'affichent quand même. | ✅ |
 | Sortie | **3:2** — format natif du Canon (6000×4000), largeur bornée à [1620, 4000] px → **4000×2667** ; photo de secours (live view) ≥ 1620×1080 | ✅ 2026-11-28 |
 | **Suppression en galerie** | Après **confirmation** *(2026-12-23)*. Efface les fichiers du stockage lu ; en « Les deux », aussi sur l'autre. | ✅ 2026-12-23 |
-| **Choix du stockage** *(2026-12-23)* | Réglage `photoDest` : `pc` (défaut) = lire et écrire sur le Bureau ; `usb` = lire et écrire sur la clé, **rien sur le PC** ; `both` = écrire sur les deux, lire sur le PC. `usb`/`both` proposés seulement si une clé est détectée. **Une photo n'est jamais perdue** : clé absente, pleine ou en erreur → écriture (et lecture) sur le PC, signalée dans l'onglet. | ✅ 2026-12-23 |
+| **Ménage au démarrage** *(2026-12-23)* | 20 s après le lancement, sur le PC et la clé branchée : retire de `.photobooth/` les lignes et miniatures dont la photo n'existe plus (supprimée à la main). Ne touche jamais aux photos ; abandonné si un dossier est illisible. | ✅ |
+| **Choix du stockage** *(2026-12-23)* | Réglage `photoDest` : `pc` (défaut) = lire et écrire sur le Bureau ; `usb` = lire et écrire sur la clé, **rien sur le PC** ; `both` = écrire sur les deux, lire sur le PC. `usb`/`both` proposés seulement si une clé est détectée. **Une photo n'est jamais perdue** : clé absente, pleine ou en erreur → écriture (et lecture) sur le PC, signalée dans l'onglet. **Clé débranchée ou éjectée → le réglage repasse à `pc`** *(2026-12-23, demande)* après ~4 s d'absence, avec un message à l'écran ; il faut re-choisir la clé après l'avoir rebranchée. Vérifié aussi au démarrage (après 15 s) ; sans effet pendant un formatage. | ✅ 2026-12-23 |
 | **Rétention** | Pas de limite auto. **Purge manuelle en admin** : « tout effacer » et/ou « effacer avant une date ». | 🔧 à implémenter |
 
 ## 7bis. Galerie
@@ -286,6 +287,9 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   fichier tel quel.
 - **Choix de la version à imprimer** : décorée (`<id>.jpg`) **ou** brute (`<id>_raw.jpg`).
 - **Copies** : **toujours 1** (pas de sélecteur de copies).
+- **« Impression en cours… »** *(2026-12-23, demande)* : bouton de la galerie
+  désactivé dès l'appui et **tant que la photo est dans la file** (avec ou sans
+  déco) ; les autres photos restent imprimables. Pas d'estimation de durée.
 - Au succès : marquer `printed = true` dans les métadonnées.
 - ✅ Un seul accès aux photos, `electron/library.js` (2026-12-23),  et partagé par toutes
   les opérations (l'ancienne divergence `photos.ts`/`print.ts` a disparu avec le
@@ -311,7 +315,8 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   taille des boutons, zoom de recadrage, partie conservée et bouton
   « Affichage plein écran » retirés — demande.)* Onglet **« Affichage et déco »** *(onglets « Affichage » et « Décoration » fusionnés le 2026-12-23)* : importer / remplacer / supprimer
   l'image officielle, la rendre **obligatoire** ou facultative.
-  Paramètres : **« Aperçu plein écran »** oui/non (§1.1).
+  Paramètres : **« Aperçu plein écran »** oui/non (§1.1). Rappel affiché de la
+  taille idéale d'une déco : **4000 × 2667 px** (3:2), PNG transparent *(2026-12-23)*.
   *(2026-12-10 : rotation de l'appareil retirée — l'appareil est toujours à
   l'endroit ; panneau « Diagnostic » de l'aperçu retiré.)*
 - Onglet **« Stockage »** *(2026-12-23)* : place libre du PC et de la clé, choix

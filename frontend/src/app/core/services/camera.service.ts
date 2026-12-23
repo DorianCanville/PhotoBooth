@@ -42,9 +42,9 @@ const SHUTTER_MAX_MS = 700;
  *     son HDMI ~0,25 s, sous le flash. (Ce noir n'est PAS guetté : lire les
  *     pixels du <video> coûte trop cher, voir PROBE_MS.)
  *
- * MIROIR : AUCUN depuis le 2026-12-06 (demande commanditaire : « retire tous
- * les miroirs, on les remettra petit à petit ») — aperçu ET photo à l'endroit,
- * les décos tombent exactement là où elles étaient à l'écran.
+ * MIROIR : l'aperçu seul est inversé, en CSS (.camera-feed, 2026-12-23) ; la
+ * photo (et la photo de secours, lue dans la source) reste à l'endroit. Les
+ * décos ne sont pas inversées : même place à l'écran et sur la photo.
  */
 export interface CameraStats {
   recvFps: number;

@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { CompositingService, type ComposedPhoto } from './compositing.service';
 
 export interface Photo {
@@ -43,6 +43,8 @@ export interface PrinterStatus {
   printing: boolean;
   raw: string;
   jobs: PrintJob[];
+  /** Tirages envoyés par la borne et pas encore sortis. */
+  tracked: { id: string; photoId: string; variant: string }[];
   queued: number;
   stalled: number;
   oldestJobAgeMs: number;
@@ -145,6 +147,7 @@ interface PhotoboothBridge {
   storageProgress(): Promise<{ done: number; total: number }>;
   ejectKey(): Promise<void>;
   formatKey(id: string): Promise<void>;
+  onKeyLost(cb: () => void): void;
   print(photoId: string, variant: 'deco' | 'raw', page?: Uint8Array): Promise<PrintSubmission>;
   printerStatus(): Promise<PrinterStatus>;
   printerCancelAll(): Promise<{ cancelled: number; jobs: string[] }>;
@@ -174,6 +177,12 @@ async function blobBytes(b: Blob): Promise<Uint8Array> {
 @Injectable({ providedIn: 'root' })
 export class StorageService {
   private readonly compositing = inject(CompositingService);
+  /** Incrémenté quand la clé est débranchée et que le stockage repasse sur le PC. */
+  readonly keyLost = signal(0);
+
+  constructor() {
+    window.photobooth?.onKeyLost(() => this.keyLost.update(n => n + 1));
+  }
 
   private get bridge(): PhotoboothBridge {
     const b = typeof window !== 'undefined' ? window.photobooth : undefined;

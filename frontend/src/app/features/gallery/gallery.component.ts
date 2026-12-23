@@ -1,4 +1,4 @@
-import { Component, OnChanges, OnDestroy, signal, computed, inject, output, input } from '@angular/core';
+import { Component, OnChanges, OnDestroy, signal, computed, effect, untracked, inject, output, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { StorageService, Photo, PrinterStatus } from '../../core/services/storage.service';
 import { ThumbnailService } from '../../core/services/thumbnail.service';
@@ -27,8 +27,6 @@ export class GalleryComponent implements OnChanges, OnDestroy {
   printError = signal<string | null>(null);
   /** Photo dont la suppression attend une confirmation. */
   confirmDelete = signal<Photo | null>(null);
-  /** Message d'avancement du tirage (envoyé / déjà en file). */
-  printMsg = signal<string | null>(null);
   /** État réel de l'imprimante, rafraîchi tant que la galerie est ouverte. */
   printer = signal<PrinterStatus | null>(null);
 
@@ -40,6 +38,18 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     const cur = this.selected();
     return cur ? this.photos().findIndex(p => p.id === cur.id) : -1;
   });
+
+  constructor() {
+    // Clé débranchée : les photos affichées ne sont plus lisibles, on relit le PC.
+    effect(() => {
+      if (!this.storage.keyLost()) return;
+      untracked(() => {
+        this.confirmDelete.set(null);
+        this.closeViewer();
+        if (this.open()) void this.reload();
+      });
+    });
+  }
 
   ngOnChanges(): void {
     if (this.open()) {
@@ -87,13 +97,25 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     }
   }
 
-  /** Ce tirage est-il déjà dans la file ? (empêche le double appui) */
-  isQueued(p: Photo): boolean { return p.printStatus === 'queued'; }
+  /**
+   * Photo encore dans la file de l'imprimante → bouton bloqué (spéc §8). Lu dans
+   * la file RÉELLE et non dans `printStatus` : cet état noté resterait « queued »
+   * pour toujours si la borne était fermée pendant un tirage.
+   */
+  isQueued(p: Photo): boolean {
+    const st = this.printer();
+    return !!st && (st.tracked.some(t => t.photoId === p.id)
+      || (!!p.printJobId && st.jobs.some(j => j.id === p.printJobId)));
+  }
 
   async reload(): Promise<void> {
     const list = await this.storage.getPhotos();
     const sorted = [...list].reverse();
     this.photos.set(sorted);
+    // La visionneuse suit l'état à jour (en file, imprimée).
+    const cur = this.selected();
+    const fresh = cur && sorted.find(p => p.id === cur.id);
+    if (fresh) this.selected.set(fresh);
     this.photosChanged.emit(list.length);
   }
 
@@ -122,15 +144,9 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     if (this.printingId()) return;
     this.printingId.set(p.id);
     this.printError.set(null);
-    this.printMsg.set(null);
     try {
       // Imprime la version actuellement affichée (onglet « Avec déco » / « Sans déco »).
-      const res = await this.storage.print(p, p.filenameRaw ? this.viewTab() : 'deco');
-      this.printMsg.set(
-        res.duplicate
-          ? 'Ce tirage est déjà en file — rien n\'a été ajouté.'
-          : 'Tirage envoyé à l\'imprimante (sortie dans ~45 s).'
-      );
+      await this.storage.print(p, p.filenameRaw ? this.viewTab() : 'deco');
       this.lastQueued = -1; // force un rechargement au prochain sondage
       await this.refreshPrinter();
     } catch (e) {

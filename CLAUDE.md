@@ -79,9 +79,9 @@ Avant de modifier un comportement, lis la section concernée de
   se caler sur le signal — tester avec un flux d'au moins 10 s, pas une image.
 - `../../banc-cameras/run.sh` : banc conçu pour les caméras CSI, plus
   représentatif du Canon (reste utile pour la méthode de mesure).
-- **Miroir** : **aucun** depuis le 2026-12-06 (demande : « retire tous les
-  miroirs, on les remettra petit à petit ») — aperçu et photo à l'endroit.
-  Ne pas en réintroduire sans demande explicite. **Rotation retirée** le
+- **Miroir** : **aperçu en direct seulement** depuis le 2026-12-23 (demande),
+  en CSS sur `.camera-feed`. Photo, revue, galerie, tirage et décos **à
+  l'endroit** : ne pas les inverser sans demande explicite. **Rotation retirée** le
   2026-12-10 (demande) : l'appareil est toujours à l'endroit.
 - **Décorations** (2026-12-10) : **plus de stickers** — seules les décorations
   officielles existent : une ou plusieurs images placées par l'admin, **même

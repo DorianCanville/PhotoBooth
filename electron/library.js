@@ -260,7 +260,33 @@ async function setThumbs(id, { thumb, thumbRaw } = {}) {
 }
 async function setInfo(id, patch) {
   const { store, base } = parseId(id);
+  if (!await get(id)) return; // supprimée pendant son tirage : ne pas recréer sa ligne
   await updateIndex(await rootOf(store), (idx) => { idx[base] = { ...idx[base], ...patch }; });
+}
+
+/**
+ * Ménage : retire lignes d'index et miniatures dont la photo n'existe plus
+ * (supprimée à la main). Ne touche JAMAIS aux photos. Au moindre dossier
+ * illisible, on abandonne : une erreur de lecture ne doit pas passer pour
+ * « plus de photos ».
+ */
+async function tidy(store) {
+  const root = await rootOf(store);
+  const ls = (dir) => fsp.readdir(dir).catch((e) => { if (e.code === 'ENOENT') return []; throw e; });
+  // Accessoires listés AVANT les photos : une prise faite pendant le ménage
+  // n'y figure pas encore, elle ne peut pas passer pour un reste.
+  const thumbs = jpgs(await ls(path.join(root, META, 'thumbs')));
+  const lines = Object.keys(await readIndex(root));
+  if (!thumbs.length && !lines.length) return { thumbs: 0, lines: 0 };
+  const alive = new Set();
+  for (const day of (await fsp.readdir(root)).filter((d) => DAY.test(d))) {
+    for (const d of [DECO, RAW]) for (const f of await ls(path.join(root, day, d))) alive.add(stem(f));
+  }
+  const oldThumbs = thumbs.filter((t) => !alive.has(stem(t).replace(/_sans$/, '')));
+  const oldLines = lines.filter((b) => !alive.has(b));
+  for (const t of oldThumbs) await fsp.rm(path.join(root, META, 'thumbs', t), { force: true });
+  if (oldLines.length) await updateIndex(root, (idx) => { for (const b of oldLines) delete idx[b]; });
+  return { thumbs: oldThumbs.length, lines: oldLines.length };
 }
 
 /** Poids moyen d'une photo sur les 20 dernières, ou null. */
@@ -354,6 +380,6 @@ function deleteDays(wanted) {
 }
 
 module.exports = {
-  init, list, get, read, resolve, save, remove, setThumbs, setInfo, averageBytes,
+  init, list, get, read, resolve, save, remove, setThumbs, setInfo, tidy, averageBytes,
   days, copyDays, deleteDays, missed, progress,
 };

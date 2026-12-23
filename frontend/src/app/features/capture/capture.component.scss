@@ -83,8 +83,9 @@
      de composePhoto. Live view Canon 3:2 → identique à « contain ». WYSIWYG,
      spéc §1.1. */
   object-fit: cover;
-  transform-origin: center;
-  transition: opacity 0.4s, transform 0.4s;
+  /* Aperçu en MIROIR (spéc §3) : à l'écran seulement, la photo reste à l'endroit. */
+  transform: scaleX(-1);
+  transition: opacity 0.4s;
   z-index: 1;
 }
 

@@ -115,6 +115,40 @@ const photoDest = () => {
 };
 library.init({ root: exportRoot(), dest: photoDest });
 
+// ── Clé débranchée → retour au PC (spéc §7, demande 2026-12-23) ──────────────
+// Le RÉGLAGE repasse à 'pc' ; rebrancher la clé ne la re-sélectionne pas. Deux
+// absences de suite (~4 s) : une brève coupure USB ne change rien. Les photos
+// prises entre-temps vont déjà sur le PC (library.js).
+const KEY_WATCH_MS = 2000;
+let keyMisses = 0;
+async function watchKey() {
+  try {
+    if (photoDest() === 'pc' || await usb.present()) keyMisses = 0;
+    else if (++keyMisses >= 2) {
+      keyMisses = 0;
+      writeSettings({ ...readSettings(), photoDest: 'pc' });
+      console.log('[usb] clé absente : retour au stockage sur le PC');
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('storage:keyLost');
+    }
+  } catch (e) {
+    console.error('[usb] surveillance :', e.message); // état inconnu : on ne change rien
+  }
+  setTimeout(watchKey, KEY_WATCH_MS);
+}
+
+// Ménage au démarrage (spéc §7) : restes de photos supprimées à la main.
+async function tidyUp() {
+  for (const store of ['pc', 'usb']) {
+    try {
+      if (store === 'usb' && !await usb.key()) continue;
+      const n = await usb.track(() => library.tidy(store));
+      if (n.thumbs || n.lines) console.log(`[photos] ménage (${store}) : ${n.thumbs} miniature(s), ${n.lines} ligne(s) retirée(s)`);
+    } catch (e) {
+      console.error(`[photos] ménage (${store}) abandonné :`, e.message);
+    }
+  }
+}
+
 // ── État du stockage (onglet « Stockage ») ───────────────────────────────────
 async function space(dir, bytesPerPhoto) {
   const s = await fs.promises.statfs(dir);
@@ -326,6 +360,10 @@ app.whenReady().then(async () => {
   });
   // `PB_FPS=1 ./electron/run.sh` : compteur FPS en haut à gauche (fps-meter.ts).
   win.loadURL('app://local/index.html' + (process.env.PB_FPS ? '?fps=1' : ''));
+
+  // Laisse à la clé le temps d'être reconnue au démarrage du Pi.
+  setTimeout(watchKey, 15000);
+  setTimeout(tidyUp, 20000);
 
   // Quitter la borne avec Échap (utile en test ; à retirer si non souhaité).
   win.webContents.on('before-input-event', (e, input) => {

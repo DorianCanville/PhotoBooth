@@ -100,6 +100,9 @@ async function exclusive(task) {
   } finally { locked = false; }
 }
 
+/** Clé branchée ? (vrai pendant un formatage ou une éjection : ne rien conclure) */
+const present = async () => locked || !!(await detect()) || locked;
+
 /** Vide le cache vers la clé : elle peut être arrachée juste après sans perte. */
 async function flush() {
   const k = await detect();
@@ -144,7 +147,7 @@ function format(id) {
 }
 
 module.exports = {
-  key, format, eject, enqueue, track, flush,
+  key, present, format, eject, enqueue, track, flush,
   busy: () => waiting > 0 || writes.size > 0,
   idle: () => Promise.allSettled([queue, ...writes]),
 };

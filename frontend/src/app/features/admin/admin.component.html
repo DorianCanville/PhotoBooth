@@ -54,6 +54,8 @@
             <button class="pb-btn pb-btn-accent" [disabled]="decoBusy()" (click)="addDeco()">+ Ajouter une image</button>
           </div>
 
+          <p class="row-hint">Taille idéale pour un cadre complet : <b>4000 × 2667 pixels</b> (paysage 3:2), en PNG transparent.</p>
+
           @if (decoError()) { <p class="alert">⚠ Impossible d'ajouter cette image. Essaie un fichier PNG ou JPEG.</p> }
           @if (decoService.officialDecos().length === 0) {
             <p class="empty-msg">Aucune décoration. Dépose tes images (PNG transparent conseillé) dans « Décos PhotoBooth » sur le Bureau, puis ajoute-les ici.</p>

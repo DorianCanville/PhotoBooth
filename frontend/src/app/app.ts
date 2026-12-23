@@ -40,6 +40,8 @@ export class App implements OnInit {
       if (open) this.pauseTimer = setTimeout(() => this.camera.setPaused(true), 320);
       else this.camera.setPaused(false);
     });
+    // Clé débranchée : on lit de nouveau le PC, le compteur change.
+    effect(() => { if (this.storage.keyLost()) void this.recount(); });
   }
 
   async ngOnInit(): Promise<void> {
@@ -64,6 +66,10 @@ export class App implements OnInit {
   /** Le stockage a pu changer (PC / clé, soirées supprimées) : recompter. */
   async onAdminClosed(): Promise<void> {
     this.showAdmin.set(false);
+    await this.recount();
+  }
+
+  private async recount(): Promise<void> {
     this.photoCount.set((await this.storage.getPhotos()).length);
   }
 

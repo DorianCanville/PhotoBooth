@@ -1,6 +1,6 @@
 import {
   Component, AfterViewInit, OnDestroy,
-  ViewChild, ElementRef, signal, computed, inject, output, input
+  ViewChild, ElementRef, signal, computed, effect, untracked, inject, output, input
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CameraService, ShotResult } from '../../core/services/camera.service';
@@ -89,6 +89,14 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   /** Message d'avertissement affiché après retour à l'aperçu ou en revue (erreur d'impression, etc.). */
   notice = signal<string | null>(null);
   private noticeTimer?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    effect(() => {
+      if (this.storage.keyLost()) {
+        untracked(() => this.showNotice('Clé USB retirée : les photos sont maintenant enregistrées sur le PC.'));
+      }
+    });
+  }
 
   async ngAfterViewInit(): Promise<void> {
     // Réglage d'aperçu (plein écran / carte exacte) avant d'ouvrir le flux.
