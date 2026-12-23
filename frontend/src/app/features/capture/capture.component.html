@@ -192,7 +192,6 @@
     <div class="review-overlay">
       <div class="review-inner">
         <div class="review-header">
-          <div class="pb-label">{{ captureMode() === 'burst' ? 'Photomaton' : 'Photo' }}</div>
           <div class="review-title">Tu la gardes ?</div>
         </div>
 
@@ -226,8 +225,6 @@
             <span>Cause probable : {{ err.hint }}</span>
           </div>
         }
-
-        <button class="review-cancel" [disabled]="saving()" (click)="retakeAll()">Annuler la prise</button>
       </div>
     </div>
   }

@@ -18,7 +18,7 @@
 
     <!-- Admin modal -->
     @if (showAdmin()) {
-      <app-admin (close)="showAdmin.set(false)"></app-admin>
+      <app-admin (close)="onAdminClosed()"></app-admin>
     }
 
 

@@ -211,9 +211,13 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   images (logos, cadres…) importées par l'admin, **autant qu'il veut**, chacune
   avec sa propre position / taille / rotation. **Plus aucun sticker** :
   l'invité ne pose, n'importe ni ne déplace rien. Plus de texte.
+- **Dossier des décos** *(2026-12-23)* : `~/Desktop/Décos PhotoBooth/`, créé au
+  démarrage. On y dépose les images ; « + Ajouter une image » **s'ouvre dessus**.
+  L'image choisie est copiée dans `settings.json` : la retirer du dossier ne
+  l'enlève pas de la borne.
 - Position en **% du cadre 3:2** (indépendante de la résolution de sortie),
   échelle et rotation : réglées **une déco à la fois** *(2026-12-23)* : Réglages
-  → « Décoration » → **« Éditer »** sur la déco voulue → l'aperçu s'ouvre avec
+  → « Affichage et déco » → **« Éditer »** sur la déco voulue → l'aperçu s'ouvre avec
   **cette seule déco** modifiable (les autres restent visibles, estompées et
   verrouillées). Glisser pour déplacer, poignées ⟳ / ↘, et barre du bas
   (taille − / +, rotation ↺ / ↻, « Centrer et redresser »), indispensable aux
@@ -239,11 +243,12 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 
 | Élément | Spécifié | État actuel |
 |---|---|---|
-| Dossier photos | unique, **configurable depuis l'admin**, source de vérité unique du processus principal | ⚠️ codé en dur (`PHOTOS_DIR`, voir §10 #8) |
-| Nommage | `<uuid>.jpg` (deco) + `<uuid>_raw.jpg` (brut) | ✅ |
-| Métadonnées | `metadata.json` : id, filename, filenameRaw, filenameThumb (optionnel, miniature galerie 480×320), filenameThumbRaw (optionnel, miniature du brut), createdAt, printed, printStatus, printJobId | ✅ |
+| **Un seul stockage** *(2026-12-23, demande)* | Les photos vivent dans le dossier `Photos PhotoBooth` du Bureau **ou** de la clé USB ; la **galerie et l'impression lisent directement ce dossier**. Plus de bibliothèque interne (`Application/<uuid>.jpg` + `metadata.json`). | ✅ `electron/library.js` |
+| Rangement | `<journée>/avec-deco/AAAA-MM-JJ_HHhMMmSS.jpg` et `<journée>/sans-deco/` (même nom ; photomaton : les 4 originaux `-1`…`-4`). `_2`, `_3`… si même seconde. **Journée = de midi à midi** : une photo du 24/12 à 2 h va dans `2026-12-23`. | ✅ |
+| Accessoires | `.photobooth/` dans le même dossier : `photos.json` (états d'impression, photomaton) et `thumbs/`. Facultatifs : sans eux les photos s'affichent quand même. | ✅ |
 | Sortie | **3:2** — format natif du Canon (6000×4000), largeur bornée à [1620, 4000] px → **4000×2667** ; photo de secours (live view) ≥ 1620×1080 | ✅ 2026-11-28 |
-| **Export par journée** *(2026-12-10)* | Chaque photo gardée est **copiée** dans `~/Desktop/Photos PhotoBooth/<journée>/avec-deco/` (version décorée) et `…/sans-deco/` (brute). **Journée = de midi à midi** (heure locale) : une photo du 14/12 à 2 h va dans `2026-12-13`. Nom : `AAAA-MM-JJ_HHhMMmSS.jpg` (+ `_2`, `_3`… si même seconde, ex. rafale). Copie d'archive **indépendante** : la galerie, `metadata.json` et l'impression ne s'en servent pas ; supprimer une photo dans la galerie ne la retire pas de l'export. Un échec de copie ne fait **pas** échouer la sauvegarde (journalisé). Dossier surchargeable par `PHOTOS_EXPORT_DIR`. | ✅ 2026-12-10 |
+| **Suppression en galerie** | Efface les fichiers du stockage lu ; en « Les deux », aussi sur l'autre. | ✅ 2026-12-23 |
+| **Choix du stockage** *(2026-12-23)* | Réglage `photoDest` : `pc` (défaut) = lire et écrire sur le Bureau ; `usb` = lire et écrire sur la clé, **rien sur le PC** ; `both` = écrire sur les deux, lire sur le PC. `usb`/`both` proposés seulement si une clé est détectée. **Une photo n'est jamais perdue** : clé absente, pleine ou en erreur → écriture (et lecture) sur le PC, signalée dans l'onglet. | ✅ 2026-12-23 |
 | **Rétention** | Pas de limite auto. **Purge manuelle en admin** : « tout effacer » et/ou « effacer avant une date ». | 🔧 à implémenter |
 
 ## 7bis. Galerie
@@ -266,7 +271,7 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 - **Choix de la version à imprimer** : décorée (`<id>.jpg`) **ou** brute (`<id>_raw.jpg`).
 - **Copies** : **toujours 1** (pas de sélecteur de copies).
 - Au succès : marquer `printed = true` dans les métadonnées.
-- ✅ Un seul `PHOTOS_DIR`, défini dans `electron/main.js` et partagé par toutes
+- ✅ Un seul accès aux photos, `electron/library.js` (2026-12-23),  et partagé par toutes
   les opérations (l'ancienne divergence `photos.ts`/`print.ts` a disparu avec le
   backend Express, supprimé le 2026-09-06).
 
@@ -288,18 +293,28 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   d'accent retirée — demande ; toujours celle du thème, clé `accentOverride`
   ignorée.)* *(2026-12-10 :
   taille des boutons, zoom de recadrage, partie conservée et bouton
-  « Affichage plein écran » retirés — demande.)* Onglet **« Décoration »** : importer / remplacer / supprimer
+  « Affichage plein écran » retirés — demande.)* Onglet **« Affichage et déco »** *(onglets « Affichage » et « Décoration » fusionnés le 2026-12-23)* : importer / remplacer / supprimer
   l'image officielle, la rendre **obligatoire** ou facultative.
   Paramètres : **« Aperçu plein écran »** oui/non (§1.1).
   *(2026-12-10 : rotation de l'appareil retirée — l'appareil est toujours à
   l'endroit ; panneau « Diagnostic » de l'aperçu retiré.)*
+- Onglet **« Stockage »** *(2026-12-23)* : place libre du PC et de la clé, choix
+  de la destination (§7), « Copier depuis le PC » et « Éjecter la clé ».
+  La copie se fait **par soirée** (dates et heures de la première et de la dernière photo),
+  sans rien écraser ; à la fin, proposition de **supprimer ces photos du PC**,
+  chacune seulement si elle est identique, octet par octet, sur la clé.
+  **« Formater la clé »** *(2026-12-23, demande)* : efface **tout** le disque USB
+  affiché et le recrée en exFAT (`PHOTOBOOTH`). Proposé aussi quand la clé est
+  illisible. Garde-fous, car les réglages sont ouverts à tous : écran de
+  confirmation (nom, taille, contenu actuel), bouton rouge à **maintenir 2 s**,
+  refus si le disque n'est plus celui affiché, jamais le disque système.
 - **Purge des photos** : « tout effacer » et/ou « effacer avant une date ».
 
 ## 10. Écarts spéc ↔ existant à résorber
 
 Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
 
-1. ✅ **Chemin photos divergent** → résolu : `PHOTOS_DIR` unique dans
+1. ✅ **Chemin photos divergent** → résolu : `electron/library.js` (2026-12-23), avant dans
    `electron/main.js`. *(Reste à faire : le rendre réglable en admin — #8.)*
 2. ⚠️ **Orientation caméra** : rotation 0/180° de l'appareil Canon en admin
    (`cameraRotation`). **À valider sur le matériel** (§13).
@@ -339,7 +354,7 @@ Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
   (fichier corrompu → copie `.corrupt-<date>`), repris du backend de CANON. Le repli HTTP de `StorageService` a été **retiré** le 2026-09-06 :
   le pont Electron est la seule voie d'accès (le dev navigateur seul ne
   fonctionne donc plus).
-- **Données** : `PHOTOS_DIR` (dossier `Application/`) et
+- **Données** : `Photos PhotoBooth` (§7 ; avant le 2026-12-23 : dossier `Application/`) et
   **`PhotoBooth/settings.json`** (déplacé depuis `backend/` le 2026-09-06, même
   contenu).
 - **Caméra** : Canon EOS R10 piloté par `gphoto2` (§3, §13). `run.sh` ne garde

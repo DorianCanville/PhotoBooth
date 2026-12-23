@@ -61,6 +61,12 @@ export class App implements OnInit {
     this.photoCount.set(count);
   }
 
+  /** Le stockage a pu changer (PC / clé, soirées supprimées) : recompter. */
+  async onAdminClosed(): Promise<void> {
+    this.showAdmin.set(false);
+    this.photoCount.set((await this.storage.getPhotos()).length);
+  }
+
   onPhotosSaved(n: number): void {
     this.photoCount.update(c => c + n);
   }

@@ -1,11 +1,11 @@
 import { Component, OnInit, OnDestroy, signal, inject, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { StorageService, PrinterStatus } from '../../core/services/storage.service';
+import { StorageService, PrinterStatus, PhotoDest, PcDay, StorageSpace, StorageStatus } from '../../core/services/storage.service';
 import { DecorationService } from '../../core/services/decoration.service';
 import { CameraService } from '../../core/services/camera.service';
 
-type AdminTab = 'settings' | 'deco' | 'camera' | 'printer';
+type AdminTab = 'deco' | 'camera' | 'printer' | 'storage';
 
 @Component({
   selector: 'app-admin',
@@ -21,12 +21,12 @@ export class AdminComponent implements OnInit, OnDestroy {
 
   close = output<void>();
 
-  activeTab = signal<AdminTab>('settings');
+  activeTab = signal<AdminTab>('deco');
   readonly tabs: { id: AdminTab; label: string }[] = [
-    { id: 'settings', label: 'Affichage' },
-    { id: 'deco', label: 'Décoration' },
+    { id: 'deco', label: 'Affichage et déco' },
     { id: 'camera', label: 'Appareil photo' },
     { id: 'printer', label: 'Imprimante' },
+    { id: 'storage', label: 'Stockage' },
   ];
 
   // ── Imprimante ─────────────────────────────────────────────────────────────
@@ -39,8 +39,33 @@ export class AdminComponent implements OnInit, OnDestroy {
   printerError = signal<string | null>(null);
   private printerWatch?: number;
 
+  // ── Stockage (spéc §7) ────────────────────────────────────────────────────
+  disk = signal<StorageStatus | null>(null);
+  /** Action en cours : grise les boutons. */
+  diskBusy = signal<'copy' | 'delete' | 'eject' | 'format' | null>(null);
+  diskMsg = signal<string | null>(null);
+  diskError = signal<string | null>(null);
+  private diskWatch?: number;
+  /** Choix des soirées à copier (null = fermé). */
+  days = signal<PcDay[] | null>(null);
+  picked = signal<ReadonlySet<string>>(new Set());
+  /** Soirées qui viennent d'être copiées : « les supprimer du PC ? ». */
+  copiedDays = signal<string[] | null>(null);
+  progress = signal<{ done: number; total: number } | null>(null);
+  /** Clé dont on demande la confirmation d'effacement (figée à l'ouverture). */
+  formatAsk = signal<StorageStatus['key']>(null);
+  holding = signal(false);
+  private holdTimer?: ReturnType<typeof setTimeout>;
+  readonly dests: { id: PhotoDest; label: string; hint: string }[] = [
+    { id: 'pc', label: 'PC', hint: 'Dossier sur le Bureau' },
+    { id: 'usb', label: 'Clé USB', hint: 'Rien sur le PC' },
+    { id: 'both', label: 'Les deux', hint: 'Galerie lue sur le PC' },
+  ];
+
   /** Déco dont la suppression attend une confirmation (2e appui). */
   confirmDelete = signal<string | null>(null);
+  decoBusy = signal(false);
+  decoError = signal(false);
 
   /** Aperçu en direct plein écran (« cover ») ; non = carte exacte (spéc §1.1). */
   previewFull = signal(true);
@@ -57,11 +82,134 @@ export class AdminComponent implements OnInit, OnDestroy {
     void this.refreshPrinter();
     this.printerWatch = window.setInterval(() => void this.refreshPrinter(), 5000);
     void this.refreshCamera();
+    // Clé branchée / retirée pendant que l'onglet est affiché.
+    this.diskWatch = window.setInterval(() => {
+      if (this.activeTab() === 'storage' && !this.diskBusy() && !this.formatAsk() && !this.days()) void this.refreshDisk();
+    }, 3000);
   }
 
   ngOnDestroy(): void {
     if (this.printerWatch !== undefined) clearInterval(this.printerWatch);
+    clearInterval(this.diskWatch);
+    clearTimeout(this.holdTimer);
     if (this.testUrl()) URL.revokeObjectURL(this.testUrl()!);
+  }
+
+  // ── Stockage ──────────────────────────────────────────────────────────────
+  async refreshDisk(): Promise<void> {
+    try {
+      const next = await this.storage.storageStatus();
+      // Clé rebranchée : « Tu peux retirer la clé » n'a plus lieu d'être.
+      if (next.key && this.disk() && !this.disk()!.key) this.diskMsg.set(null);
+      this.disk.set(next);
+    } catch (e) {
+      console.error('[Admin] état du stockage :', e);
+      this.disk.set(null);
+    }
+  }
+
+  async setDest(photoDest: PhotoDest): Promise<void> {
+    await this.storage.saveSettings({ photoDest });
+    await this.refreshDisk();
+  }
+
+  // ── PC → clé, soirée par soirée ───────────────────────────────────────────
+  async askCopy(): Promise<void> {
+    this.diskMsg.set(null);
+    this.diskError.set(null);
+    this.copiedDays.set(null);
+    const days = await this.storage.pcDays();
+    if (!days.length) { this.diskMsg.set('Aucune photo sur le PC.'); return; }
+    // Présélection : ce qui n'est pas encore entièrement sur la clé.
+    this.picked.set(new Set(days.filter(d => d.onKey < d.photos).map(d => d.day)));
+    this.days.set(days);
+  }
+
+  toggleDay(day: string): void {
+    this.picked.update(s => {
+      const n = new Set(s);
+      if (!n.delete(day)) n.add(day);
+      return n;
+    });
+  }
+
+  copyPicked(): Promise<void> {
+    const days = [...this.picked()];
+    this.days.set(null);
+    return this.diskAction('copy', 'Copie interrompue', async () => {
+      const { photos } = await this.storage.copyDays(days);
+      this.copiedDays.set(days);
+      return `Copie terminée : ${photos} photo(s) sur la clé.`;
+    });
+  }
+
+  deleteCopied(): Promise<void> {
+    const days = this.copiedDays() ?? [];
+    this.copiedDays.set(null);
+    return this.diskAction('delete', 'Suppression interrompue', async () => {
+      const { deleted, kept } = await this.storage.deleteDays(days);
+      return `${deleted} photo(s) supprimée(s) du PC.`
+        + (kept ? ` ${kept} gardée(s) : différente(s) ou absente(s) sur la clé.` : '');
+    });
+  }
+
+  ejectKey(): Promise<void> {
+    return this.diskAction('eject', "La clé n'a pas pu être éjectée", async () => {
+      await this.storage.ejectKey();
+      return 'Tu peux retirer la clé.';
+    });
+  }
+
+  askFormat(): void {
+    this.diskMsg.set(null);
+    this.diskError.set(null);
+    this.formatAsk.set(this.disk()?.key ?? null);
+  }
+
+  /** Bouton rouge à MAINTENIR 2 s (réglages accessibles à tous). */
+  holdFormat(): void {
+    clearTimeout(this.holdTimer);
+    this.holding.set(true);
+    this.holdTimer = setTimeout(() => {
+      this.holding.set(false);
+      const k = this.formatAsk();
+      this.formatAsk.set(null);
+      if (k) void this.diskAction('format', "La clé n'a pas pu être formatée", async () => {
+        await this.storage.formatKey(k.id);
+        return 'Clé formatée, prête à servir.';
+      });
+    }, 2000);
+  }
+
+  releaseFormat(): void {
+    clearTimeout(this.holdTimer);
+    this.holding.set(false);
+  }
+
+  private async diskAction(kind: 'copy' | 'delete' | 'eject' | 'format', failure: string, action: () => Promise<string>): Promise<void> {
+    this.diskBusy.set(kind);
+    this.diskMsg.set(null);
+    this.diskError.set(null);
+    this.progress.set(null);
+    const follow = kind === 'copy' || kind === 'delete'
+      ? window.setInterval(async () => this.progress.set(await this.storage.storageProgress()), 400) : undefined;
+    try {
+      this.diskMsg.set(await action());
+    } catch (e) {
+      console.error(`[Admin] ${failure} :`, e);
+      this.diskError.set(`${failure}. ${kind === 'copy' || kind === 'delete' ? "Vérifie qu'elle est bien branchée et qu'il reste de la place." : "Vérifie qu'elle est bien branchée et qu'aucune fenêtre ne l'utilise."}`);
+    } finally {
+      clearInterval(follow);
+      this.diskBusy.set(null);
+      await this.refreshDisk();
+    }
+  }
+
+  gb(bytes: number): string {
+    return (bytes / 1e9).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go';
+  }
+  usedPct(s: Partial<StorageSpace>): number {
+    return s.total ? 100 * (1 - (s.free ?? 0) / s.total) : 0;
   }
 
   // ── Appareil photo ────────────────────────────────────────────────────────
@@ -147,6 +295,13 @@ export class AdminComponent implements OnInit, OnDestroy {
   selectTab(t: AdminTab): void {
     this.activeTab.set(t);
     this.confirmDelete.set(null);
+    this.diskMsg.set(null);
+    this.diskError.set(null);
+    this.releaseFormat();
+    this.formatAsk.set(null);
+    this.days.set(null);
+    this.copiedDays.set(null);
+    if (t === 'storage') void this.refreshDisk();
   }
 
   /** Appliqué et enregistré immédiatement (spéc §9). */
@@ -168,14 +323,19 @@ export class AdminComponent implements OnInit, OnDestroy {
     await this.decoService.removeOfficial(id);
   }
 
-  /** Ajout d'une image officielle (centrée, à placer ensuite sur l'aperçu). */
-  onDecoFile(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => void this.decoService.addOfficialImage(reader.result as string);
-    reader.readAsDataURL(file);
-    input.value = ''; // permet de réimporter le même fichier
+  /** Ajout d'une image officielle (centrée, à placer ensuite avec « Éditer »). */
+  async addDeco(): Promise<void> {
+    if (this.decoBusy()) return;
+    this.decoBusy.set(true);
+    this.decoError.set(false);
+    try {
+      const url = await this.storage.pickDeco();
+      if (url) await this.decoService.addOfficialImage(url);
+    } catch (e) {
+      console.error('[Admin] ajout de déco échoué :', e);
+      this.decoError.set(true);
+    } finally {
+      this.decoBusy.set(false);
+    }
   }
 }

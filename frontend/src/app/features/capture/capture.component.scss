@@ -414,12 +414,7 @@
 }
 
 .review-header {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
   flex-shrink: 0;
-
-  .pb-label { color: var(--pb-text-muted); }
 }
 
 .review-title {
@@ -504,19 +499,6 @@
 
   strong { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
   span { font-family: var(--pb-font-mono); opacity: 0.85; word-break: break-word; }
-}
-
-.review-cancel {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--pb-text-muted);
-  font-family: var(--pb-font-ui);
-  font-size: 13px;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 2px 8px;
-  flex-shrink: 0;
 }
 
 /* ── Avertissement (erreur impression / sauvegarde) ── */

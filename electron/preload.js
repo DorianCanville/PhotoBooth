@@ -14,6 +14,16 @@ contextBridge.exposeInMainWorld('photobooth', {
   setThumbs: (id, parts) => ipcRenderer.invoke('photos:setThumbs', id, parts),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (patch) => ipcRenderer.invoke('settings:put', patch),
+  // Place libre, copie des soirées du PC vers la clé, éjection (library.js, usb.js).
+  storageStatus: () => ipcRenderer.invoke('storage:status'),
+  pcDays: () => ipcRenderer.invoke('storage:days'),
+  copyDays: (days) => ipcRenderer.invoke('storage:copyDays', days),
+  deleteDays: (days) => ipcRenderer.invoke('storage:deleteDays', days),
+  storageProgress: () => ipcRenderer.invoke('storage:progress'),
+  ejectKey: () => ipcRenderer.invoke('storage:eject'),
+  formatKey: (id) => ipcRenderer.invoke('storage:format', id), // EFFACE la clé
+  // Boîte de choix ouverte sur « Décos PhotoBooth » (Bureau) → data URL ou null.
+  pickDeco: () => ipcRenderer.invoke('deco:pick'),
   // Impression. `print` rend la main dès que CUPS a ACCEPTÉ le travail : la
   // photo n'est pas encore sortie. L'état réel se lit avec `printerStatus()`
   // (voir electron/printer.js et IMPRESSION-FILE-ATTENTE.md).

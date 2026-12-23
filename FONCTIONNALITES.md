@@ -21,7 +21,8 @@
 | Garder / reprendre | ✅ | « Garder » sauvegarde toutes les photos ; « Refaire » repart en aperçu. Boutons verrouillés pendant l'enregistrement (anti double-tap). |
 | Revue après capture | ✅ *(2026-12-21)* | **Carte exacte** : zone imprimée MESURÉE (rapport ≈ 1,526) — ce qui sort sur le papier, photomaton compris ; photo simple ≈ entière (0,8 mm rognés en haut/bas). Une seule image (plus de grille 2×2 ni de zoom). |
 | Garder & imprimer | ✅ | Sauvegarde puis imprime la version décorée de chaque photo (1 copie) ; s'arrête au premier refus de l'imprimante avec le message CUPS réel. La photo reste enregistrée. |
-| Dossier photos par journée | ✅ *(2026-12-10)* | Copie de chaque photo gardée dans `~/Desktop/Photos PhotoBooth/<AAAA-MM-JJ>/avec-deco/` et `…/sans-deco/`, journée **de midi à midi** (soirée + lendemain matin ensemble). Nom `AAAA-MM-JJ_HHhMMmSS.jpg` (`_2`, `_3`… en rafale). Indépendant de la galerie (supprimer en galerie ne retire pas la copie). Photos antérieures au 2026-12-10 non copiées. |
+| Stockage / clé USB | ✅ *(2026-12-23)* | Réglages → **Stockage** : place libre, et choix du stockage **lu et écrit** : PC (Bureau) / Clé USB (rien sur le PC) / Les deux (galerie lue sur le PC). Clé absente ou pleine → PC + alerte. « Copier depuis le PC » **par soirée**, puis « Supprimer du PC ? » (chaque photo comparée avant suppression). « Éjecter », « Formater » (exFAT, maintenir 2 s). `electron/library.js` (photos), `electron/usb.js` (clé). |
+| Dossier photos par journée | ✅ *(unique stockage depuis le 2026-12-23)* | `Photos PhotoBooth/<AAAA-MM-JJ>/avec-deco/` et `…/sans-deco/`, journée **de midi à midi**. La **galerie lit ce dossier** : supprimer en galerie supprime le fichier. `.photobooth/` : états d'impression et miniatures. |
 | Démarrage automatique | ✅ *(2026-12-10)* | Lancée à l'ouverture de session (autologin) par `~/.config/autostart/photobooth.desktop`, 8 s après ; journal `~/.cache/photobooth.log`. Instance unique : une 2e (icône du bureau) se ferme et remet la 1re au premier plan. |
 | Double export deco + brut + miniature | ✅ | `<id>.jpg` (décorée), `<id>_raw.jpg` (brute), `<id>_thumb.jpg` (miniature 480×320 de la décorée), `<id>_thumbraw.jpg` (miniature du brut). Miniatures manquantes des anciennes photos générées en tâche de fond (`ThumbnailService`). **3:2**, jusqu'à 4000×2667 depuis le Canon. Encodage `toBlob` asynchrone, envoi en **binaire par IPC** (sans base64). |
 
@@ -31,7 +32,8 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Réglages → **Décoration** : ajouter, éditer, supprimer avec confirmation). **« Éditer »** *(2026-12-23)* ouvre l'aperçu avec cette seule déco modifiable, les autres estompées et verrouillées : glisser, poignées ⟳ / ↘, barre du bas (taille, rotation, « Centrer et redresser »). « Terminer » en haut à gauche. `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
+| Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Réglages → **Affichage et déco** : ajouter, éditer, supprimer avec confirmation). **« Éditer »** *(2026-12-23)* ouvre l'aperçu avec cette seule déco modifiable, les autres estompées et verrouillées : glisser, poignées ⟳ / ↘, barre du bas (taille, rotation, « Centrer et redresser »). « Terminer » en haut à gauche. `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
+| Dossier des décos | ✅ *(2026-12-23)* | `~/Desktop/Décos PhotoBooth/` (créé au démarrage) : « + Ajouter une image » s'ouvre dessus (boîte native, IPC `deco:pick`, PNG/JPEG/WebP/GIF/SVG). |
 | Obligatoires / facultatives | ✅ | **Une seule règle pour toutes** : réglage admin « Obligatoires » (`officialDecoMandatory`). Oui : toujours affichées, pas de bouton invité. Non : bouton rond icône seule (✦) à gauche de la barre du bas, affiche/retire **toutes** les décos ; revient à « affichées » après chaque prise. Jamais en rafale ×4. |
 | Visible pendant le décompte | ✅ | L'invité pose avec ; masquée en revue seulement. Sur la photo si affichée au déclenchement. |
 | ~~Stickers / textes / verrouillage~~ | 🗑️ | Retirés (2026-12-10 : stickers, sélecteur, placement admin ; textes avant). `customStickers` de `settings.json` ignoré. |
@@ -44,7 +46,7 @@
 | Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
 | Suppression | ✅ | Supprime fichiers + métadonnées. |
 | Compteur de photos (badge) | ✅ | Synchronisé avec la capture. |
-| Impression | ✅ | **Recentrée** *(2026-12-21)* : la SELPHY décale l'image (13,5 mm perdus à gauche, 0,5 à droite, 5,5 en haut/bas, mesuré) ; photo simple → page composée à l'envoi, photo posée sur la zone visible (fichier temporaire) ; photomaton → grille déjà placée. `PHOTOS_DIR` unique (`electron/main.js`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |
+| Impression | ✅ | **Recentrée** *(2026-12-21)* : la SELPHY décale l'image (13,5 mm perdus à gauche, 0,5 à droite, 5,5 en haut/bas, mesuré) ; photo simple → page composée à l'envoi, photo posée sur la zone visible (fichier temporaire) ; photomaton → grille déjà placée. Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |
 | Fiabilité impression | ✅ | `electron/printer.js` : vérifie l'état avant d'empiler, déduplique, suit le travail jusqu'à sa sortie réelle (`printed` seulement à ce moment). Bandeau d'état en galerie, surveillance après envoi (`PrintWatchService`), onglet Imprimante en admin (vider / réactiver). |
 
 ## 4. ~~Éditeur photo~~
@@ -55,10 +57,10 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Accès aux réglages | ✅ *(2026-12-21)* | **Sans code** : petite icône ⚙ en haut à gauche → panneau des réglages, menu à gauche (Affichage, Décoration, Appareil photo, Imprimante), réglages enregistrés dès qu'on les touche *(refondu le 2026-12-23)*. N'active plus le déplacement des décos. Code PIN et `pin-modal` supprimés (`adminPin` ignoré). |
+| Accès aux réglages | ✅ *(2026-12-21)* | **Sans code** : petite icône ⚙ en haut à gauche → panneau des réglages, menu à gauche (Affichage et déco, Appareil photo, Imprimante), réglages enregistrés dès qu'on les touche *(refondu le 2026-12-23)*. N'active plus le déplacement des décos. Code PIN et `pin-modal` supprimés (`adminPin` ignoré). |
 | Thème | ✅ | `studio` uniquement (tokens CSS appliqués à la racine). Festif/Minimal et le sélecteur retirés (spéc §7). |
 | ~~Couleur d'accent personnalisée~~ | 🗑️ | Retirée le 2026-12-23 (demande) ; couleur du thème, `accentOverride` ignoré. |
-| Décorations officielles | ✅ | Onglet « Décoration » (2026-12-10) : interrupteur « Toujours sur la photo », cartes sur damier avec « Éditer » / « Supprimer », « + Ajouter une image ». Remplace l'onglet « Stickers » et `official-editor`. |
+| Décorations officielles | ✅ | Onglet « Affichage et déco » (2026-12-10, fusionné le 2026-12-23) : interrupteur « Décorations toujours sur la photo », cartes sur damier avec « Éditer » / « Supprimer », « + Ajouter une image ». Remplace l'onglet « Stickers » et `official-editor`. |
 
 ## 6. Backend
 
@@ -74,7 +76,7 @@ depuis le passage à Electron : toute la logique vit dans le processus principal
 | Logique en IPC | ✅ | `ipcMain.handle` : `photos:list/save/delete`, `settings:get/put`, `print`, `printer:status/cancelAll/reset`, `camera:status/start/stop/capture`. **Seule voie d'accès** (backend Express supprimé). |
 | Appareil Canon dans Electron | ✅ | `electron/camera.js` : photo USB (gphoto2) et live view USB de secours ; aucun processus d'aperçu en HDMI (le renderer lit le boîtier). Un seul `gphoto2` à la fois, 3 échecs de live view → arrêt + erreur (pas de boucle). Onglet admin « Appareil photo » (état, source de l'aperçu, « Revenir au HDMI », dernière erreur, Photo test). |
 | Persistance JSON | ✅ | `metadata.json` / `settings.json` : écriture atomique (`.tmp`+rename), copie `.corrupt-<date>` si illisible. |
-| Données | ✅ | `PHOTOS_DIR` (Application/) et `PhotoBooth/settings.json` → photos & réglages existants conservés. |
+| Données | ✅ | Dossier `Photos PhotoBooth` (Bureau ou clé, `electron/library.js`) et `PhotoBooth/settings.json` → photos & réglages existants conservés. |
 | Raccourci Bureau | ✅ | `~/Desktop/PhotoBooth.desktop` → `electron/run.sh`. |
 | Fluidité de l'aperçu | ✅ | 60 i/s affichées en HDMI (mesuré le 2026-12-06, `PB_FPS=1`). Secours USB limité par l'appareil. |
 

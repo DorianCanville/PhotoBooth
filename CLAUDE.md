@@ -87,7 +87,7 @@ Avant de modifier un comportement, lis la section concernée de
   officielles existent : une ou plusieurs images placées par l'admin, **même
   règle on/off pour toutes** (obligatoires, ou au choix de l'invité via le
   bouton rond du bas). **Rien n'est déplaçable sur l'aperçu** sauf la déco
-  ouverte par Réglages → Décoration → « Éditer » (`editingId`, 2026-12-23),
+  ouverte par Réglages → Affichage et déco → « Éditer » (`editingId`, 2026-12-23),
   jusqu'à « Terminer ». Ne pas réintroduire de stickers sans demande. Voir
   SPECIFICATION.md §6.
 - **Format de sortie 3:2** (natif Canon ET page d'impression du pilote
@@ -104,8 +104,19 @@ Avant de modifier un comportement, lis la section concernée de
   (hors dépôt, autologin labwc) lance `run.sh` 8 s après l'ouverture de session,
   sortie dans `~/.cache/photobooth.log`. `main.js` refuse une 2e instance
   (`requestSingleInstanceLock`) : cliquer l'icône du bureau ne casse rien.
-- **Dossier photos** (2026-12-10) : copie de chaque photo gardée dans
-  `~/Desktop/Photos PhotoBooth/<journée midi→midi>/avec-deco|sans-deco/`. Voir spéc §7.
+- **Dossier des décos** (2026-12-23) : `~/Desktop/Décos PhotoBooth/`, ouvert par
+  défaut par « + Ajouter une image » (`dialog` natif, pas `<input type=file>`).
+- **Clé USB** (2026-12-23) : `electron/usb.js`, réglage `photoDest`
+  (`pc`/`usb`/`both`). Tout y est **asynchrone** (une clé lente figerait la
+  borne) et un échec retombe toujours sur le PC. `lsblk` **avec la colonne
+  `NAME`** (sinon liste à plat, aucune partition vue). `format()` EFFACE un
+  disque : ne le tester que sur un disque virtuel (`udisksctl loop-setup`).
+  Voir spéc §7 et §9.
+- **Un seul stockage de photos** (2026-12-23) : `electron/library.js` lit et écrit
+  directement `Photos PhotoBooth/<journée midi→midi>/avec-deco|sans-deco/`, sur le
+  Bureau ou sur la clé. **Ne pas recréer de bibliothèque interne** ni de copie
+  cachée. Tester avec `PHOTOS_EXPORT_DIR` et `SETTINGS_FILE` sur une COPIE :
+  supprimer en galerie efface les vraies photos. Voir spéc §7.
 
 ## Démarrage du projet
 

@@ -8,10 +8,10 @@
         <button class="side-item" [class.active]="activeTab() === t.id" (click)="selectTab(t.id)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             @switch (t.id) {
-              @case ('settings') { <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/> }
               @case ('deco') { <rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-4 4 3 3-3 4 4"/> }
               @case ('camera') { <path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="4"/> }
               @case ('printer') { <path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/> }
+              @case ('storage') { <rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/> }
             }
           </svg>
           {{ t.label }}
@@ -21,10 +21,10 @@
     </nav>
 
     <section class="content">
-      <!-- AFFICHAGE -->
-      @if (activeTab() === 'settings') {
+      <!-- AFFICHAGE ET DÉCO (spéc §6, §9) : même règle d'affichage pour toutes. -->
+      @if (activeTab() === 'deco') {
         <div class="tab-content">
-          <h2>Affichage</h2>
+          <h2>Affichage et déco</h2>
           <!-- Aperçu en direct : plein écran (« cover ») ou carte exacte (spéc §1.1). -->
           <button class="row switch-row" role="switch" [attr.aria-checked]="previewFull()"
             (click)="setPreviewFull(!previewFull())">
@@ -36,23 +36,10 @@
             </span>
             <span class="switch" [class.on]="previewFull()"></span>
           </button>
-        </div>
-      }
-
-      <!-- DÉCORATIONS OFFICIELLES (spéc §6) : même règle d'affichage pour toutes. -->
-      @if (activeTab() === 'deco') {
-        <div class="tab-content">
-          <div class="content-head">
-            <h2>Décoration</h2>
-            <label class="pb-btn pb-btn-accent upload-label">
-              + Ajouter une image
-              <input type="file" accept="image/*" class="hidden-input" (change)="onDecoFile($event)" />
-            </label>
-          </div>
           <button class="row switch-row" role="switch" [attr.aria-checked]="decoService.mandatory()"
             (click)="decoService.setMandatory(!decoService.mandatory())">
             <span class="row-text">
-              <span class="row-label">Toujours sur la photo</span>
+              <span class="row-label">Décorations toujours sur la photo</span>
               <span class="row-hint">{{ decoService.mandatory()
                 ? 'L\'invité ne peut pas retirer les décorations.'
                 : 'L\'invité peut les retirer avec le bouton rond en bas de l\'écran.' }}
@@ -61,8 +48,14 @@
             <span class="switch" [class.on]="decoService.mandatory()"></span>
           </button>
 
+          <div class="content-head">
+            <h3>Décorations</h3>
+            <button class="pb-btn pb-btn-accent" [disabled]="decoBusy()" (click)="addDeco()">+ Ajouter une image</button>
+          </div>
+
+          @if (decoError()) { <p class="alert">⚠ Impossible d'ajouter cette image. Essaie un fichier PNG ou JPEG.</p> }
           @if (decoService.officialDecos().length === 0) {
-            <p class="empty-msg">Aucune décoration. Ajoute un logo ou un cadre (PNG transparent conseillé).</p>
+            <p class="empty-msg">Aucune décoration. Dépose tes images (PNG transparent conseillé) dans « Décos PhotoBooth » sur le Bureau, puis ajoute-les ici.</p>
           }
           <div class="deco-list">
             @for (d of decoService.officialDecos(); track d.id; let i = $index) {
@@ -179,6 +172,120 @@
             <div class="actions">
               <button class="pb-btn" (click)="refreshPrinter()">Réessayer</button>
             </div>
+          }
+        </div>
+      }
+
+      <!-- STOCKAGE (spéc §7) — place libre, destination des photos, clé USB. -->
+      @if (activeTab() === 'storage') {
+        <div class="tab-content">
+          <h2>Stockage</h2>
+          @if (disk(); as d) {
+            <div class="disks">
+              <div class="disk">
+                <span class="row-label">PC</span>
+                <span class="disk-free">{{ gb(d.pc.free) }} libres</span>
+                <div class="bar" [class.low]="usedPct(d.pc) > 90"><i [style.width.%]="usedPct(d.pc)"></i></div>
+                <span class="row-hint">sur {{ gb(d.pc.total) }}@if (d.pc.photosLeft !== null) { · environ {{ d.pc.photosLeft.toLocaleString('fr-FR') }} photos }</span>
+              </div>
+              <div class="disk" [class.none]="!d.key">
+                <span class="row-label">{{ d.key ? d.key.label : 'Clé USB' }}</span>
+                @if (!d.key) {
+                  <span class="disk-free">Aucune clé</span>
+                  <span class="row-hint">Branche une clé, elle apparaîtra ici.</span>
+                } @else if (d.key.error) {
+                  <span class="disk-free">Inutilisable</span>
+                  <span class="row-hint">⚠ {{ d.key.error }}</span>
+                } @else {
+                  <span class="disk-free">{{ gb(d.key.free!) }} libres</span>
+                  <div class="bar" [class.low]="usedPct(d.key) > 90"><i [style.width.%]="usedPct(d.key)"></i></div>
+                  <span class="row-hint">sur {{ gb(d.key.total!) }}@if (d.key.photosLeft != null) { · environ {{ d.key.photosLeft.toLocaleString('fr-FR') }} photos }</span>
+                }
+              </div>
+            </div>
+
+            @if (!days()) {
+            <h3>Enregistrer les photos sur</h3>
+            <div class="dests" role="radiogroup">
+              @for (o of dests; track o.id) {
+                <button class="dest" role="radio" [class.active]="d.dest === o.id" [attr.aria-checked]="d.dest === o.id"
+                  [disabled]="o.id !== 'pc' && d.dest !== o.id && (!d.key || !!d.key.error)" (click)="setDest(o.id)">
+                  <b>{{ o.label }}</b><span>{{ o.hint }}</span>
+                </button>
+              }
+            </div>
+            @if (d.dest !== 'pc' && (!d.key || d.key.error)) {
+              <p class="alert">⚠ Pas de clé utilisable : les photos vont sur le PC en attendant.</p>
+            }
+            @if (d.missed) {
+              <p class="alert">⚠ {{ d.missed }} photo(s) absente(s) de la clé ({{ d.error }}). Elles sont sur le PC : « Copier depuis le PC » pour les récupérer.</p>
+            }
+
+            }
+            @if (formatAsk(); as k) {
+              <!-- Effacement : confirmation + bouton à maintenir (spéc §9). -->
+              <div class="format-ask">
+                <b>Effacer tout le contenu de « {{ k.label }} » ?</b>
+                <p>{{ k.model }} · {{ gb(k.size) }}.
+                  {{ k.error ? 'Contenu illisible par la borne.' : gb(k.total! - k.free!) + ' occupés.' }}
+                  Tout sera perdu définitivement.</p>
+                <div class="actions">
+                  <button class="pb-btn" (click)="formatAsk.set(null)">Annuler</button>
+                  <button class="pb-btn hold" [class.holding]="holding()" (pointerdown)="holdFormat()"
+                    (pointerup)="releaseFormat()" (pointerleave)="releaseFormat()" (pointercancel)="releaseFormat()">
+                    <span>Maintenir pour tout effacer</span>
+                  </button>
+                </div>
+              </div>
+            } @else if (days(); as list) {
+              <!-- Soirées du PC à copier (de la première à la dernière photo). -->
+              <h3>Soirées à copier sur la clé</h3>
+              <div class="days">
+                @for (x of list; track x.day) {
+                  <button class="day" role="checkbox" [attr.aria-checked]="picked().has(x.day)"
+                    [class.active]="picked().has(x.day)" (click)="toggleDay(x.day)">
+                    <span class="tick">{{ picked().has(x.day) ? '✓' : '' }}</span>
+                    <span>Du <b>{{ x.first | date:'dd/MM/yyyy' }}</b> à {{ x.first | date:"HH'h'mm" }}
+                      au <b>{{ x.last | date:'dd/MM/yyyy' }}</b> à {{ x.last | date:"HH'h'mm" }}</span>
+                    <span class="row-hint">{{ x.photos }} photo(s)@if (x.onKey) { · {{ x.onKey === x.photos ? 'déjà sur la clé' : x.onKey + ' déjà sur la clé' }} }</span>
+                  </button>
+                }
+              </div>
+              <div class="actions">
+                <button class="pb-btn" (click)="days.set(null)">Annuler</button>
+                <button class="pb-btn pb-btn-accent" [disabled]="!picked().size" (click)="copyPicked()">Copier {{ picked().size }} soirée(s)</button>
+              </div>
+            } @else if (copiedDays() && !diskBusy()) {
+              <div class="format-ask ask-delete">
+                <b>{{ diskMsg() }}</b>
+                <p>Les supprimer du PC ? Chaque photo est d'abord comparée à celle de la clé ; en cas de différence, elle reste sur le PC.</p>
+                <div class="actions">
+                  <button class="pb-btn" (click)="copiedDays.set(null)">Garder sur le PC</button>
+                  <button class="pb-btn danger" (click)="deleteCopied()">Supprimer du PC</button>
+                </div>
+              </div>
+            } @else if (d.key) {
+              <div class="actions">
+                @if (!d.key.error) {
+                  <button class="pb-btn" (click)="askCopy()" [disabled]="!!diskBusy()">
+                    {{ diskBusy() === 'copy' ? 'Copie en cours…' : diskBusy() === 'delete' ? 'Suppression…' : 'Copier depuis le PC' }}
+                  </button>
+                }
+                <button class="pb-btn" (click)="ejectKey()" [disabled]="!!diskBusy()">
+                  {{ diskBusy() === 'eject' ? 'Éjection…' : 'Éjecter la clé' }}
+                </button>
+                <button class="pb-btn danger" (click)="askFormat()" [disabled]="!!diskBusy()">
+                  {{ diskBusy() === 'format' ? 'Formatage…' : 'Formater la clé' }}
+                </button>
+              </div>
+            }
+            @if (diskBusy() && progress(); as p) {
+              @if (p.total) { <div class="bar copy-bar"><i [style.width.%]="100 * p.done / p.total"></i></div> }
+            }
+            @if (diskMsg() && !copiedDays()) { <p class="info">{{ diskMsg() }}</p> }
+            @if (diskError()) { <p class="alert">⚠ {{ diskError() }}</p> }
+          } @else {
+            <p class="empty-msg">État du stockage indisponible.</p>
           }
         </div>
       }

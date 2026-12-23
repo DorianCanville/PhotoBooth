@@ -93,6 +93,34 @@ export type CameraCaptureResult =
   | { ok: true; jpeg: Uint8Array; ms: number }
   | { ok: false; error: CameraError };
 
+/** Où les photos sont écrites ET lues ('both' : lues sur le PC) — spéc §7. */
+export type PhotoDest = 'pc' | 'usb' | 'both';
+export interface StorageSpace {
+  free: number;
+  total: number;
+  /** Estimation d'après le poids des dernières photos ; null si aucune. */
+  photosLeft: number | null;
+}
+export interface StorageStatus {
+  dest: PhotoDest;
+  pc: StorageSpace;
+  /** null = pas de clé ; `error` = clé inutilisable (pas de place connue). */
+  key: ({ id: string; label: string; model: string; size: number; error: string | null } & Partial<StorageSpace>) | null;
+  /** Photos qui n'ont pas pu être écrites sur la clé. */
+  missed: number;
+  error: string | null;
+}
+/** Une soirée (de midi à midi) présente sur le PC. */
+export interface PcDay {
+  day: string;
+  photos: number;
+  /** Photos déjà présentes sur la clé. */
+  onKey: number;
+  /** Heures de la première et de la dernière photo. */
+  first: string;
+  last: string;
+}
+
 /**
  * API exposée par le preload Electron (`window.photobooth`). C'est la seule
  * voie d'accès aux données : le backend Express a été supprimé le 2026-09-06,
@@ -107,6 +135,14 @@ interface PhotoboothBridge {
   deletePhoto(id: string): Promise<boolean>;
   getSettings(): Promise<Record<string, unknown>>;
   saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
+  pickDeco(): Promise<string | null>;
+  storageStatus(): Promise<StorageStatus>;
+  pcDays(): Promise<PcDay[]>;
+  copyDays(days: string[]): Promise<{ copied: number; photos: number }>;
+  deleteDays(days: string[]): Promise<{ deleted: number; kept: number }>;
+  storageProgress(): Promise<{ done: number; total: number }>;
+  ejectKey(): Promise<void>;
+  formatKey(id: string): Promise<void>;
   print(photoId: string, variant: 'deco' | 'raw', page?: Uint8Array): Promise<PrintSubmission>;
   printerStatus(): Promise<PrinterStatus>;
   printerCancelAll(): Promise<{ cancelled: number; jobs: string[] }>;
@@ -193,6 +229,21 @@ export class StorageService {
   saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.bridge.saveSettings(patch);
   }
+
+  /** Image choisie dans « Décos PhotoBooth » (data URL), null si annulé. */
+  pickDeco(): Promise<string | null> {
+    return this.bridge.pickDeco();
+  }
+
+  storageStatus(): Promise<StorageStatus> { return this.bridge.storageStatus(); }
+  pcDays(): Promise<PcDay[]> { return this.bridge.pcDays(); }
+  copyDays(days: string[]): Promise<{ copied: number; photos: number }> { return this.bridge.copyDays(days); }
+  /** Supprime du PC, photo par photo, ce qui est identique sur la clé. */
+  deleteDays(days: string[]): Promise<{ deleted: number; kept: number }> { return this.bridge.deleteDays(days); }
+  storageProgress(): Promise<{ done: number; total: number }> { return this.bridge.storageProgress(); }
+  ejectKey(): Promise<void> { return this.bridge.ejectKey(); }
+  /** EFFACE le disque USB `id` (StorageStatus.key.id) et le recrée en exFAT. */
+  formatKey(id: string): Promise<void> { return this.bridge.formatKey(id); }
 
   /**
    * Envoie un tirage. Résout dès que CUPS a ACCEPTÉ le travail : la photo n'est
