@@ -11,6 +11,7 @@ const { app, BrowserWindow, ipcMain, protocol, net, session } = require('electro
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const os = require('os');
 const camera = require('./camera');
 const printer = require('./printer');
 
@@ -18,7 +19,7 @@ const printer = require('./printer');
 // Configuration partagée. (Le backend Express a été supprimé le 2026-09-06 ;
 // ces emplacements restent ceux d'origine pour conserver photos et réglages.)
 //   PHOTOS_DIR  : Application/  (metadata.json + <uuid>.jpg)
-//   SETTINGS    : PhotoBooth/settings.json (stickers, déco off., PIN…)
+//   SETTINGS    : PhotoBooth/settings.json (déco off., réglages…)
 // Surchargeable par variables d'environnement.
 // ──────────────────────────────────────────────────────────────────────────────
 const APP_ROOT = path.resolve(__dirname, '..'); // .../PhotoBooth
@@ -72,8 +73,6 @@ function writeJsonAtomic(file, data) {
 // ── Réglages : valeurs par défaut ────────────────────────────────────────────
 const SETTINGS_DEFAULTS = {
   theme: 'studio',
-  accentOverride: '#d4a574',
-  adminPin: '1234',
   officialDeco: null,
   customStickers: [],
   // Zoom de recadrage appliqué à l'aperçu ET à la photo (1 à 1,5) et partie
@@ -149,7 +148,7 @@ ipcMain.handle('photos:list', () => readMeta());
 // Reçoit les JPEG en BINAIRE (Uint8Array via l'IPC, sans base64) : version
 // décorée (obligatoire), brute et miniature. En cas d'échec d'écriture, les
 // fichiers déjà écrits sont retirés : pas de photo « fantôme ».
-ipcMain.handle('photos:save', (_e, { deco, raw, thumb, thumbRaw, extras } = {}) => {
+ipcMain.handle('photos:save', (_e, { deco, raw, thumb, thumbRaw, extras, page } = {}) => {
   if (!deco || !deco.length) throw new Error('deco required');
   const id = crypto.randomUUID();
   const filename = `${id}.jpg`;
@@ -176,6 +175,8 @@ ipcMain.handle('photos:save', (_e, { deco, raw, thumb, thumbRaw, extras } = {}) 
     const photo = {
       id, filename, filenameRaw, filenameThumb, filenameThumbRaw,
       createdAt: now.toISOString(), printed: false,
+      // Photomaton : le fichier est déjà une page d'impression (spéc §1.1).
+      ...(page ? { page: true } : {}),
     };
     const meta = readMeta();
     meta.push(photo);
@@ -243,15 +244,30 @@ ipcMain.handle('settings:put', (_e, patch) => {
 // photo est sortie. `printed` n'est donc plus écrit ici — c'est `onSettled`,
 // plus bas, qui le fait quand le travail a réellement quitté la file.
 // ──────────────────────────────────────────────────────────────────────────────
-ipcMain.handle('print', async (_e, { photoId, variant = 'deco' }) => {
+// `page` (facultatif) : page d'impression recentrée composée par le renderer
+// (spéc §1.1 — photo simple posée sur la zone visible de la carte). Écrite
+// dans un fichier temporaire, supprimé dès que CUPS l'a reçue (`lp` copie le
+// fichier dans sa file avant de rendre la main). Absente → fichier tel quel.
+ipcMain.handle('print', async (_e, { photoId, variant = 'deco', page } = {}) => {
   const meta = readMeta();
   const photo = meta.find((p) => p.id === photoId);
   if (!photo) throw new Error('Photo introuvable');
   const filename = variant === 'raw' && photo.filenameRaw ? photo.filenameRaw : photo.filename;
-  const filePath = path.join(PHOTOS_DIR, filename);
+  let filePath = path.join(PHOTOS_DIR, filename);
   if (!fs.existsSync(filePath)) throw new Error('Fichier photo manquant');
 
-  const res = await printer.submit(filePath, { photoId, variant });
+  let tmp = null;
+  if (page && page.length) {
+    tmp = path.join(os.tmpdir(), `photobooth-print-${photoId}-${variant}.jpg`);
+    fs.writeFileSync(tmp, Buffer.from(page));
+    filePath = tmp;
+  }
+  let res;
+  try {
+    res = await printer.submit(filePath, { photoId, variant });
+  } finally {
+    if (tmp) fs.rm(tmp, { force: true }, () => {});
+  }
   if (!res.duplicate) {
     photo.printJobId = res.jobId;
     photo.printStatus = 'queued';
@@ -274,7 +290,7 @@ printer.onSettled = ({ photoId, state, jobId }) => {
   writeMeta(meta);
 };
 
-// État de la file + dépannage (exposés dans l'admin, derrière le PIN).
+// État de la file + dépannage (exposés dans l'admin).
 ipcMain.handle('printer:status', () => printer.status());
 ipcMain.handle('printer:cancelAll', () => printer.cancelAll());
 ipcMain.handle('printer:reset', () => printer.reset());

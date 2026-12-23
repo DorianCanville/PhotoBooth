@@ -15,11 +15,13 @@
   &:active { cursor: grabbing; }
 }
 
-// Hors mode admin, la déco officielle ne capte aucun geste (spéc §6).
+// Seule la déco en cours d'édition capte les gestes (spéc §6).
 .deco-item.locked {
   pointer-events: none;
 }
 
+// Autres décos pendant l'édition : repères visibles mais en retrait.
+.deco-item.dimmed { opacity: 0.45; }
 
 .deco-img {
   display: block;

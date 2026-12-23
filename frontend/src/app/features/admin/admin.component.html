@@ -1,109 +1,117 @@
 <div class="admin-overlay pb-modal-overlay">
-  <!-- ADMIN PANEL — ouvert seulement en mode admin (code saisi une seule fois
-       via « 🔒 Admin », spéc §9) : plus de second PIN ici. -->
-    <div class="pb-modal admin-panel">
-      <div class="admin-header">
-        <div class="pb-chips">
-          @for (t of tabs; track t) {
-            <button class="pb-chip" [class.active]="activeTab() === t" (click)="activeTab.set(t)">
-              {{ t === 'settings' ? 'Paramètres' : t === 'deco' ? 'Décoration' : t === 'camera' ? 'Appareil photo' : 'Imprimante' }}
-            </button>
-          }
-        </div>
-        <button class="pb-btn pb-btn-ghost" (click)="close.emit()">✕</button>
-      </div>
+  <!-- RÉGLAGES (spéc §9) — ouvert par l'icône ⚙ de la capture. Chaque réglage
+       est enregistré dès qu'on le touche. Fonds opaques, pas de flou (§3quater). -->
+  <div class="admin-panel">
+    <nav class="side">
+      <h1>Réglages</h1>
+      @for (t of tabs; track t.id) {
+        <button class="side-item" [class.active]="activeTab() === t.id" (click)="selectTab(t.id)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            @switch (t.id) {
+              @case ('settings') { <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/> }
+              @case ('deco') { <rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-4 4 3 3-3 4 4"/> }
+              @case ('camera') { <path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="4"/> }
+              @case ('printer') { <path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/> }
+            }
+          </svg>
+          {{ t.label }}
+        </button>
+      }
+      <button class="pb-btn side-close" (click)="close.emit()">Fermer</button>
+    </nav>
 
-      <!-- SETTINGS TAB -->
+    <section class="content">
+      <!-- AFFICHAGE -->
       @if (activeTab() === 'settings') {
         <div class="tab-content">
-          <div class="settings-row">
-            <label class="settings-label">Couleur accent</label>
-            <input type="color" [value]="accentColor()" (input)="accentColor.set($any($event.target).value)" class="color-picker" />
-          </div>
+          <h2>Affichage</h2>
           <!-- Aperçu en direct : plein écran (« cover ») ou carte exacte (spéc §1.1). -->
-          <div class="settings-row">
-            <label class="settings-label">Aperçu plein écran</label>
-            <button class="pb-btn" [class.pb-btn-accent]="previewFull()"
-              (click)="previewFull.set(!previewFull()); camera.fullScreenPreview.set(previewFull())">
-              {{ previewFull() ? 'Oui — tout l\'écran' : 'Non — carte exacte' }}
-            </button>
-          </div>
-          <div class="settings-actions">
-            <button class="pb-btn pb-btn-accent" (click)="saveSettings()">Enregistrer</button>
-          </div>
-
+          <button class="row switch-row" role="switch" [attr.aria-checked]="previewFull()"
+            (click)="setPreviewFull(!previewFull())">
+            <span class="row-text">
+              <span class="row-label">Aperçu plein écran</span>
+              <span class="row-hint">{{ previewFull()
+                ? 'La caméra remplit l\'écran ; les bords de la photo peuvent en sortir.'
+                : 'L\'écran montre exactement ce qui sera imprimé sur la carte.' }}</span>
+            </span>
+            <span class="switch" [class.on]="previewFull()"></span>
+          </button>
         </div>
       }
 
-      <!-- DÉCORATIONS OFFICIELLES (spéc §6) : une ou plusieurs images, même
-           règle d'affichage pour toutes. -->
+      <!-- DÉCORATIONS OFFICIELLES (spéc §6) : même règle d'affichage pour toutes. -->
       @if (activeTab() === 'deco') {
         <div class="tab-content">
-          <div class="settings-row">
-            <label class="settings-label">Obligatoires</label>
-            <button class="pb-btn" [class.pb-btn-accent]="decoService.mandatory()"
-              (click)="decoService.setMandatory(!decoService.mandatory())">
-              {{ decoService.mandatory() ? 'Oui — toujours sur la photo' : 'Non — l\'invité choisit' }}
-            </button>
+          <div class="content-head">
+            <h2>Décoration</h2>
+            <label class="pb-btn pb-btn-accent upload-label">
+              + Ajouter une image
+              <input type="file" accept="image/*" class="hidden-input" (change)="onDecoFile($event)" />
+            </label>
           </div>
-          <p class="empty-msg">
-            {{ decoService.mandatory()
-              ? 'Toujours affichées, sans bouton pour l\'invité.'
-              : 'L\'invité les affiche ou les retire toutes ensemble avec le bouton rond en bas de l\'écran ; elles reviennent après chaque photo.' }}
-            Jamais en Rafale ×4 (photomaton). Pour les placer : ferme ce panneau et,
-            en mode admin, fais glisser chaque image sur l'aperçu (⟳ pivoter, ↘ agrandir).
-          </p>
+          <button class="row switch-row" role="switch" [attr.aria-checked]="decoService.mandatory()"
+            (click)="decoService.setMandatory(!decoService.mandatory())">
+            <span class="row-text">
+              <span class="row-label">Toujours sur la photo</span>
+              <span class="row-hint">{{ decoService.mandatory()
+                ? 'L\'invité ne peut pas retirer les décorations.'
+                : 'L\'invité peut les retirer avec le bouton rond en bas de l\'écran.' }}
+                Jamais en Rafale ×4.</span>
+            </span>
+            <span class="switch" [class.on]="decoService.mandatory()"></span>
+          </button>
 
           @if (decoService.officialDecos().length === 0) {
             <p class="empty-msg">Aucune décoration. Ajoute un logo ou un cadre (PNG transparent conseillé).</p>
           }
           <div class="deco-list">
             @for (d of decoService.officialDecos(); track d.id; let i = $index) {
-              <div class="deco-item-row">
+              <div class="deco-card">
                 <img [src]="d.imageUrl" class="deco-preview" [attr.alt]="'Décoration ' + (i + 1)" />
-                <button class="pb-btn danger" (click)="decoService.removeOfficial(d.id)">Supprimer</button>
+                <div class="deco-actions">
+                  <button class="pb-btn pb-btn-accent" (click)="editDeco(d.id)">Éditer</button>
+                  <button class="pb-btn danger" [class.confirm]="confirmDelete() === d.id" (click)="deleteDeco(d.id)">
+                    {{ confirmDelete() === d.id ? 'Confirmer ?' : 'Supprimer' }}
+                  </button>
+                </div>
               </div>
             }
           </div>
-
-          <label class="pb-btn pb-btn-accent upload-label">
-            + Ajouter une image
-            <input type="file" accept="image/*" class="hidden-input" (change)="onDecoFile($event)" />
-          </label>
         </div>
       }
 
       <!-- CAMERA TAB — Canon EOS R10 : aperçu HDMI, photo USB (SPECIFICATION.md §13) -->
       @if (activeTab() === 'camera') {
         <div class="tab-content">
+          <h2>Appareil photo</h2>
           @if (camera.status(); as st) {
-            <div class="settings-row">
-              <label class="settings-label">{{ st.model || 'Appareil photo' }}</label>
-              <span class="printer-state" [class.ko]="!st.connected">
+            <div class="row">
+              <span class="row-label">{{ st.model || 'Appareil photo' }}</span>
+              <span class="state" [class.ko]="!st.connected">
                 {{ st.connected ? (st.live ? 'connecté · aperçu actif' : 'connecté') : 'non détecté' }}
               </span>
             </div>
-            <div class="settings-row">
-              <label class="settings-label">Aperçu</label>
-              <span class="printer-state" [class.ko]="camera.source() === 'usb'">
+            <div class="row">
+              <span class="row-label">Aperçu</span>
+              <span class="state" [class.ko]="camera.source() === 'usb'">
                 {{ camera.source() === 'hdmi' ? 'HDMI (' + (camera.hdmiInfo() || 'boîtier absent') + ')' : 'USB — secours' }}
               </span>
             </div>
             @if (st.port) {
-              <div class="settings-row">
-                <label class="settings-label">Port</label>
-                <span class="printer-state">{{ st.port }}</span>
+              <div class="row">
+                <span class="row-label">Port</span>
+                <span class="state">{{ st.port }}</span>
               </div>
             }
             @if (st.lastError; as err) {
-              <p class="printer-blocked">⚠ {{ err.message }} — {{ err.hint }}</p>
-              @if (err.raw) { <p class="printer-raw">{{ err.raw }}</p> }
+              <p class="alert">⚠ {{ err.message }} — {{ err.hint }}</p>
+              @if (err.raw) { <p class="raw">{{ err.raw }}</p> }
             }
           } @else {
             <p class="empty-msg">État de l'appareil indisponible.</p>
           }
 
-          <div class="settings-actions">
+          <div class="actions">
             <button class="pb-btn" (click)="refreshCamera()" [disabled]="cameraBusy()">Rafraîchir</button>
             @if (camera.source() === 'usb') {
               <button class="pb-btn" (click)="backToHdmi()" [disabled]="cameraBusy()">Revenir au HDMI</button>
@@ -112,7 +120,7 @@
               {{ cameraBusy() ? 'Déclenchement…' : 'Photo test' }}
             </button>
           </div>
-          @if (testMsg()) { <p class="printer-msg">{{ testMsg() }}</p> }
+          @if (testMsg()) { <p class="info">{{ testMsg() }}</p> }
           @if (testUrl()) { <img class="test-shot" [src]="testUrl()" alt="Photo test" /> }
         </div>
       }
@@ -120,10 +128,11 @@
       <!-- PRINTER TAB — voir IMPRESSION-FILE-ATTENTE.md (incident 2026-09-09) -->
       @if (activeTab() === 'printer') {
         <div class="tab-content">
+          <h2>Imprimante</h2>
           @if (printer(); as pr) {
-            <div class="settings-row">
-              <label class="settings-label">{{ pr.printer }}</label>
-              <span class="printer-state" [class.ko]="!!pr.blocked">
+            <div class="row">
+              <span class="row-label">{{ pr.printer }}</span>
+              <span class="state" [class.ko]="!!pr.blocked">
                 {{ !pr.known ? 'inconnue de CUPS'
                    : !pr.enabled ? 'file arrêtée'
                    : !pr.accepting ? 'n\'accepte plus de travaux'
@@ -131,11 +140,11 @@
               </span>
             </div>
 
-            @if (pr.blocked) { <p class="printer-blocked">⚠ {{ pr.blocked }}</p> }
+            @if (pr.blocked) { <p class="alert">⚠ {{ pr.blocked }}</p> }
 
-            <div class="settings-row">
-              <label class="settings-label">File d'attente</label>
-              <span class="printer-state">{{ pr.queued }} / {{ pr.maxQueued }} travaux</span>
+            <div class="row">
+              <span class="row-label">File d'attente</span>
+              <span class="state">{{ pr.queued }} / {{ pr.maxQueued }} travaux</span>
             </div>
 
             @if (pr.jobs.length === 0) {
@@ -151,7 +160,7 @@
               </div>
             }
 
-            <div class="settings-actions">
+            <div class="actions">
               <button class="pb-btn" (click)="refreshPrinter()" [disabled]="printerBusy()">Rafraîchir</button>
               <button class="pb-btn danger" (click)="cancelAllPrints()"
                 [disabled]="printerBusy() || pr.queued === 0">
@@ -162,17 +171,17 @@
               </button>
             </div>
 
-            @if (printerMsg()) { <p class="printer-msg">{{ printerMsg() }}</p> }
-            @if (printerError()) { <p class="printer-blocked">{{ printerError() }}</p> }
-            <p class="printer-raw">{{ pr.raw }}</p>
+            @if (printerMsg()) { <p class="info">{{ printerMsg() }}</p> }
+            @if (printerError()) { <p class="alert">{{ printerError() }}</p> }
+            <p class="raw">{{ pr.raw }}</p>
           } @else {
             <p class="empty-msg">État de l'imprimante indisponible.</p>
-            <div class="settings-actions">
+            <div class="actions">
               <button class="pb-btn" (click)="refreshPrinter()">Réessayer</button>
             </div>
           }
         </div>
       }
-
-    </div>
+    </section>
+  </div>
 </div>

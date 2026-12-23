@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('photobooth', {
   // Impression. `print` rend la main dès que CUPS a ACCEPTÉ le travail : la
   // photo n'est pas encore sortie. L'état réel se lit avec `printerStatus()`
   // (voir electron/printer.js et IMPRESSION-FILE-ATTENTE.md).
-  print: (photoId, variant) => ipcRenderer.invoke('print', { photoId, variant }),
+  print: (photoId, variant, page) => ipcRenderer.invoke('print', { photoId, variant, page }),
   printerStatus: () => ipcRenderer.invoke('printer:status'),
   printerCancelAll: () => ipcRenderer.invoke('printer:cancelAll'),
   printerReset: () => ipcRenderer.invoke('printer:reset'),

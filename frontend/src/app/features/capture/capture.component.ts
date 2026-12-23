@@ -10,7 +10,6 @@ import { PrintWatchService } from '../../core/services/print-watch.service';
 import { StorageService, Photo, CameraError } from '../../core/services/storage.service';
 import { DecorationService } from '../../core/services/decoration.service';
 import { DecorationLayerComponent } from './decoration-layer.component';
-import { PinModalComponent } from './pin-modal.component';
 
 export type CaptureMode = 'single' | 'burst';
 
@@ -33,7 +32,7 @@ const FLASH_TAIL_MS = 250;
 @Component({
   selector: 'app-capture',
   standalone: true,
-  imports: [CommonModule, DecorationLayerComponent, PinModalComponent],
+  imports: [CommonModule, DecorationLayerComponent],
   templateUrl: './capture.component.html',
   styleUrl: './capture.component.scss',
 })
@@ -62,12 +61,12 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   captureMode = signal<CaptureMode>('single');
   /** Déco officielle possible ? Jamais en rafale ×4 (photomaton, spéc §4) —
-   *  sauf en mode admin, pour pouvoir la placer. */
+   *  sauf pendant l'édition d'une déco. */
   readonly decoAllowed = computed(() =>
-    this.captureMode() === 'single' || this.decoService.adminUnlocked());
-  /** Aperçu en carte exacte (spéc §1.1) : réglage, ou mode admin (placement de la déco). */
+    this.captureMode() === 'single' || !!this.decoService.editing());
+  /** Aperçu en carte exacte (spéc §1.1) : réglage, ou édition d'une déco. */
   readonly exactPreview = computed(() =>
-    !this.camera.fullScreenPreview() || this.decoService.adminUnlocked());
+    !this.camera.fullScreenPreview() || !!this.decoService.editing());
   timerSeconds = signal(5);
   /** Échec du déclenchement Canon : la revue montre la photo de secours (prise
    *  depuis l'aperçu) et ce message reste visible jusqu'à fermeture (§12.5). */
@@ -78,9 +77,6 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   burstIdx = signal(0);
   /** Flash d'écran : blanc ('on') jusqu'à l'obturation, puis fondu ('fade'). */
   flash = signal<'off' | 'on' | 'fade'>('off');
-
-  /** Saisie du code admin (« 🔒 Admin »). */
-  pinOpen = signal(false);
 
   capturedPhotos = signal<CapturedItem[]>([]);
 
@@ -105,6 +101,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.camera.stop();
+    this.stopHold();
     this.revokeCaptured(this.capturedPhotos());
     clearTimeout(this.noticeTimer);
   }
@@ -243,6 +240,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
     if (cells.every(c => !c)) { this.setCaptured([]); return; }
     const montage = this.compositing.composeMontage(cells);
     const bundle = await this.compositing.composeBundle(montage, []);
+    bundle.page = true;
     bundle.extras = (await Promise.allSettled(originals))
       .flatMap(r => (r.status === 'fulfilled' ? [r.value] : []));
     this.setCaptured([this.makeItem(bundle)]);
@@ -291,7 +289,7 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
         this.savingLabel.set('Impression…');
         try {
           for (const it of items) {
-            const r = await this.storage.print(it.saved!.id, 'deco');
+            const r = await this.storage.print(it.saved!, 'deco');
             lastJobId = r.jobId;
             sent++;
           }
@@ -332,19 +330,46 @@ export class CaptureComponent implements AfterViewInit, OnDestroy {
   }
 
   explainUsbFallback(): void {
-    this.showNotice("Aperçu de secours par USB : aucune image HDMI. Vérifier le câble HDMI et que l'appareil est en mode photo, puis Admin → Réglages → Appareil photo → « Revenir au HDMI ».", 10000);
+    this.showNotice("Aperçu de secours par USB : aucune image HDMI. Vérifier le câble HDMI et que l'appareil est en mode photo, puis ⚙ → Appareil photo → « Revenir au HDMI ».", 10000);
   }
 
-  // ── Admin unlock ────────────────────────────────────────────────────────────
-  toggleAdmin(): void {
-    if (this.decoService.adminUnlocked()) {
-      this.decoService.lockAdmin();
-    } else {
-      this.pinOpen.set(true);
-    }
+  // ── Édition d'une déco : barre du bas (spéc §6) ─────────────────────────────
+  // Indispensable aux grands cadres : leurs poignées sortent de l'écran.
+  private holdTimer?: ReturnType<typeof setTimeout>;
+  private readonly stopHold = (): void => {
+    clearTimeout(this.holdTimer);
+    window.removeEventListener('pointerup', this.stopHold);
+    window.removeEventListener('pointercancel', this.stopHold);
+  };
+
+  /** Un pas à l'appui, puis répétition tant que le doigt reste posé.
+   *  L'écriture sur disque n'a lieu qu'à « Terminer » (settings.json est lourd). */
+  hold(kind: 'scale' | 'rotate', dir: 1 | -1): void {
+    this.stopHold();
+    const step = () => {
+      const d = this.decoService.editing();
+      if (!d) { this.stopHold(); return; }
+      this.decoService.patchOfficial(d.id, kind === 'scale'
+        ? { scale: Math.max(0.15, Math.min(8, d.scale * (dir > 0 ? 1.01 : 1 / 1.01))) }
+        : { rotate: Math.round(d.rotate) + dir });
+    };
+    step();
+    const repeat = () => { step(); this.holdTimer = setTimeout(repeat, 60); };
+    this.holdTimer = setTimeout(repeat, 350);
+    window.addEventListener('pointerup', this.stopHold);
+    window.addEventListener('pointercancel', this.stopHold);
   }
 
-  onPinSuccess(): void {
-    this.pinOpen.set(false);
+  centerDeco(): void {
+    const d = this.decoService.editing();
+    if (d) this.decoService.patchOfficial(d.id, { x: 50, y: 50, rotate: 0 });
+  }
+
+  finishEdit(): void {
+    this.stopHold();
+    this.decoService.stopEdit().catch(e => {
+      console.error('[Capture] enregistrement de la déco échoué :', e);
+      this.showNotice("La position de la décoration n'a pas pu être enregistrée.");
+    });
   }
 }

@@ -1,5 +1,5 @@
-import { Injectable } from '@angular/core';
-import type { ComposedPhoto } from './compositing.service';
+import { Injectable, inject } from '@angular/core';
+import { CompositingService, type ComposedPhoto } from './compositing.service';
 
 export interface Photo {
   id: string;
@@ -17,6 +17,9 @@ export interface Photo {
   printJobId?: string | null;
   /** 'queued' = en file, 'done' = sortie, 'failed' = annulé / abandonné. */
   printStatus?: 'queued' | 'done' | 'failed';
+  /** Photomaton : le fichier est déjà une page d'impression (spéc §1.1).
+   *  Absent sur les photos antérieures au 2026-12-21. */
+  page?: boolean;
 }
 
 /** Un travail présent dans la file CUPS. */
@@ -98,13 +101,13 @@ export type CameraCaptureResult =
 interface PhotoboothBridge {
   isElectron: true;
   getPhotos(): Promise<Photo[]>;
-  savePhoto(parts: { deco: Uint8Array; raw: Uint8Array; thumb: Uint8Array; thumbRaw: Uint8Array; extras?: Uint8Array[] }): Promise<Photo>;
+  savePhoto(parts: { deco: Uint8Array; raw: Uint8Array; thumb: Uint8Array; thumbRaw: Uint8Array; extras?: Uint8Array[]; page?: boolean }): Promise<Photo>;
   readPhotoFile(filename: string): Promise<Uint8Array>;
   setThumbs(id: string, parts: { thumb?: Uint8Array; thumbRaw?: Uint8Array }): Promise<Photo | null>;
   deletePhoto(id: string): Promise<boolean>;
   getSettings(): Promise<Record<string, unknown>>;
   saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
-  print(photoId: string, variant: 'deco' | 'raw'): Promise<PrintSubmission>;
+  print(photoId: string, variant: 'deco' | 'raw', page?: Uint8Array): Promise<PrintSubmission>;
   printerStatus(): Promise<PrinterStatus>;
   printerCancelAll(): Promise<{ cancelled: number; jobs: string[] }>;
   printerReset(): Promise<PrinterStatus>;
@@ -132,6 +135,8 @@ async function blobBytes(b: Blob): Promise<Uint8Array> {
  */
 @Injectable({ providedIn: 'root' })
 export class StorageService {
+  private readonly compositing = inject(CompositingService);
+
   private get bridge(): PhotoboothBridge {
     const b = typeof window !== 'undefined' ? window.photobooth : undefined;
     if (!b) {
@@ -155,7 +160,9 @@ export class StorageService {
       blobBytes(photo.deco), blobBytes(photo.raw), blobBytes(photo.thumb), blobBytes(photo.thumbRaw),
       Promise.all((photo.extras ?? []).map(blobBytes)),
     ]);
-    return this.bridge.savePhoto({ deco, raw, thumb, thumbRaw, extras: extras.length ? extras : undefined });
+    return this.bridge.savePhoto({
+      deco, raw, thumb, thumbRaw, extras: extras.length ? extras : undefined, page: photo.page || undefined,
+    });
   }
 
   /** Octets d'un fichier photo (sert à générer les miniatures manquantes). */
@@ -192,8 +199,14 @@ export class StorageService {
    * pas encore sortie, ne pas afficher « imprimée » sur ce retour. Rejette avec
    * un message lisible si l'imprimante est bloquée, arrêtée ou saturée.
    */
-  print(photoId: string, variant: 'deco' | 'raw' = 'deco'): Promise<PrintSubmission> {
-    return this.bridge.print(photoId, variant);
+  async print(photo: Photo, variant: 'deco' | 'raw' = 'deco'): Promise<PrintSubmission> {
+    // Page d'impression recentrée sur la zone visible de la carte (spéc §1.1) :
+    // composée ici (canvas), le processus principal l'écrit dans un fichier
+    // temporaire pour CUPS. `null` = photomaton, déjà une page → fichier tel quel.
+    const filename = variant === 'raw' && photo.filenameRaw ? photo.filenameRaw : photo.filename;
+    const bytes = await this.bridge.readPhotoFile(filename);
+    const page = await this.compositing.printPage(bytes, photo.page);
+    return this.bridge.print(photo.id, variant, page ?? undefined);
   }
 
   /** État de l'imprimante et de sa file d'attente. */

@@ -25,50 +25,63 @@ export const PHOTO_H = 1080;
 // Plafond de largeur de sortie : limite la taille fichier / le temps canvas
 // même quand la source still dépasse (capteur 64MP, etc.).
 export const PHOTO_MAX_W = 4000;
-// ── Géométrie du tirage (spéc §1.1, 2026-12-10) ─────────────────────────────
+// ── Géométrie du tirage (spéc §1.1, MESURÉE le 2026-12-21) ──────────────────
 // Page du pilote Gutenprint « Postcard » : 449,28 × 299,52 pt = 158,496 ×
-// 105,664 mm, exactement 3:2 → le fichier 3:2 la remplit sans rognage
-// (`StpiShrinkOutput=Expand`). La carte SELPHY mesure 148 × 100 mm : seul le
-// la page est sur le papier. SOURCE UNIQUE : applyPrintGeometryCss() en
-// déduit les variables CSS --pb-print-* (revue, aperçu « carte exacte »).
+// 105,664 mm, exactement 3:2 (`StpiShrinkOutput=Expand`). Seule une partie de
+// la page tombe sur la carte, et la SELPHY la place DÉCALÉE vers la droite.
+// Mesure : carte test pleine page (1 couleur par mm depuis le bord, travail
+// CUPS 32), bande vue au bord du papier : n° 13 à gauche, n° 0 à droite, n° 5
+// en haut et en bas. Valeur retenue = milieu de la bande (±0,5 mm).
+// (Avant : 148 × 100 mm supposés + décalage 5 mm mesuré sur un photomaton,
+// appliqué au photomaton seulement — la photo simple perdait ~13 mm à gauche.)
+// SOURCE UNIQUE : applyPrintGeometryCss() en déduit les variables CSS.
 export const PAGE_MM_W = 158.496;
 export const PAGE_MM_H = 105.664;
-export const CARD_MM_W = 148;
-export const CARD_MM_H = 100;
-export const PRINT_VISIBLE_W = CARD_MM_W / PAGE_MM_W; // 0,93378
-export const PRINT_VISIBLE_H = CARD_MM_H / PAGE_MM_H; // 0,94640
-/** Décalage de la carte par rapport au centre de la page (mm, + = vers la
- *  droite / le bas de l'image). MESURÉ le 2026-12-10 sur un photomaton
- *  imprimé : marge droite 8 mm au lieu de 3, gauche coupée → +5 mm. La carte
- *  est donc presque collée au bord droit de la page (≈ 0,25 mm de marge). */
-export const PRINT_SHIFT_X_MM = 5;
-export const PRINT_SHIFT_Y_MM = 0; // non mesuré
-/** Coin haut-gauche de la carte dans la page (mm). */
-export const CARD_X_MM = (PAGE_MM_W - CARD_MM_W) / 2 + PRINT_SHIFT_X_MM; // 10,248
-export const CARD_Y_MM = (PAGE_MM_H - CARD_MM_H) / 2 + PRINT_SHIFT_Y_MM; // 2,832
+export const PRINT_LOST_LEFT_MM = 13.5;
+export const PRINT_LOST_RIGHT_MM = 0.5;
+export const PRINT_LOST_TOP_MM = 5.5;
+export const PRINT_LOST_BOTTOM_MM = 5.5;
+/** Zone visible sur la carte, en mm de page (repère du fichier). */
+export const VIS_X_MM = PRINT_LOST_LEFT_MM;
+export const VIS_Y_MM = PRINT_LOST_TOP_MM;
+export const VIS_W_MM = PAGE_MM_W - PRINT_LOST_LEFT_MM - PRINT_LOST_RIGHT_MM; // 144,496
+export const VIS_H_MM = PAGE_MM_H - PRINT_LOST_TOP_MM - PRINT_LOST_BOTTOM_MM; // 94,664
+/** Rapport largeur/hauteur de la carte telle qu'elle apparaît dans le fichier. */
+export const VIS_RATIO = VIS_W_MM / VIS_H_MM; // ≈ 1,526
+/** Photo simple sur la page d'impression : la photo 3:2 COUVRE la zone visible,
+ *  centrée dessus (≈ 0,8 mm rognés en haut et en bas, rien sur les côtés). */
+const PHOTO_ON_PAGE_W_MM = Math.max(VIS_W_MM, VIS_H_MM * 1.5);
+const PHOTO_ON_PAGE_H_MM = PHOTO_ON_PAGE_W_MM / 1.5;
+export const PHOTO_ON_PAGE_X_MM = VIS_X_MM + (VIS_W_MM - PHOTO_ON_PAGE_W_MM) / 2;
+export const PHOTO_ON_PAGE_Y_MM = VIS_Y_MM + (VIS_H_MM - PHOTO_ON_PAGE_H_MM) / 2;
 
 /**
- * Pose sur <html> la géométrie du tirage pour le CSS : une image de la page
- * entière placée dans un cadre « carte » prend
- *   width: var(--pb-print-w); height: var(--pb-print-h);
- *   left: var(--pb-print-left); top: var(--pb-print-top);
+ * Pose sur <html> la géométrie du tirage pour le CSS. Dans un cadre « carte »
+ * de rapport `--pb-card-ratio` :
+ *   - une PAGE entière (photomaton) prend --pb-print-w/h/left/top ;
+ *   - une PHOTO simple prend --pb-photo-w/h/left/top.
  * (pourcentages du cadre carte). Appelé au démarrage (app.ts).
  */
 export function applyPrintGeometryCss(root: HTMLElement = document.documentElement): void {
   const pct = (v: number) => `${(v * 100).toFixed(4)}%`;
-  root.style.setProperty('--pb-print-w', pct(PAGE_MM_W / CARD_MM_W));
-  root.style.setProperty('--pb-print-h', pct(PAGE_MM_H / CARD_MM_H));
-  root.style.setProperty('--pb-print-left', pct(-CARD_X_MM / CARD_MM_W));
-  root.style.setProperty('--pb-print-top', pct(-CARD_Y_MM / CARD_MM_H));
+  root.style.setProperty('--pb-card-ratio', VIS_RATIO.toFixed(5));
+  root.style.setProperty('--pb-print-w', pct(PAGE_MM_W / VIS_W_MM));
+  root.style.setProperty('--pb-print-h', pct(PAGE_MM_H / VIS_H_MM));
+  root.style.setProperty('--pb-print-left', pct(-VIS_X_MM / VIS_W_MM));
+  root.style.setProperty('--pb-print-top', pct(-VIS_Y_MM / VIS_H_MM));
+  root.style.setProperty('--pb-photo-w', pct(PHOTO_ON_PAGE_W_MM / VIS_W_MM));
+  root.style.setProperty('--pb-photo-h', pct(PHOTO_ON_PAGE_H_MM / VIS_H_MM));
+  root.style.setProperty('--pb-photo-left', pct((PHOTO_ON_PAGE_X_MM - VIS_X_MM) / VIS_W_MM));
+  root.style.setProperty('--pb-photo-top', pct((PHOTO_ON_PAGE_Y_MM - VIS_Y_MM) / VIS_H_MM));
 }
 
-// Photomaton (rafale ×4, spéc §4) : grille 2×2 dans la carte, en mm.
+// Photomaton (rafale ×4, spéc §4) : grille 2×2 dans la zone visible, en mm de page.
 const MONTAGE_MARGIN_MM = 3;
 const MONTAGE_GAP_MM = 2.5;
 const MONTAGE_RADIUS_MM = 2;
-/** Taille d'une case du photomaton (mm) : (148 − 2×3 − 2,5)/2 × (100 − 2×3 − 2,5)/2. */
-export const MONTAGE_CELL_MM_W = (CARD_MM_W - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
-export const MONTAGE_CELL_MM_H = (CARD_MM_H - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
+/** Taille d'une case du photomaton (mm) : (zone visible − 2×3 − 2,5)/2. */
+export const MONTAGE_CELL_MM_W = (VIS_W_MM - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
+export const MONTAGE_CELL_MM_H = (VIS_H_MM - 2 * MONTAGE_MARGIN_MM - MONTAGE_GAP_MM) / 2;
 /** Photomaton : page complète 3:2 (bords perdus compris) à cette largeur. */
 const MONTAGE_W = PHOTO_MAX_W;
 
@@ -85,6 +98,8 @@ export interface ComposedPhoto {
   /** Photomaton : les 4 photos d'origine, copiées seulement dans le dossier
    *  d'export (`sans-deco/`), pas dans la galerie (spéc §4). */
   extras?: Blob[];
+  /** Vrai pour un photomaton : le fichier est déjà une PAGE d'impression. */
+  page?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -242,7 +257,7 @@ export class CompositingService {
 
   /**
    * Photomaton (spéc §4) : page 3:2 blanche (bords perdus compris), grille 2×2
-   * placée dans la CARTE visible (148 × 100 mm à CARD_X/Y_MM), marges 3 mm, 2,5 mm
+   * placée dans la zone VISIBLE mesurée (VIS_*_MM), marges 3 mm, 2,5 mm
    * entre les photos, coins arrondis 2 mm. Case sans photo : gris clair.
    */
   composeMontage(cells: (HTMLCanvasElement | null)[]): HTMLCanvasElement {
@@ -256,8 +271,8 @@ export class CompositingService {
     ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
-    const cardX = CARD_X_MM * px;
-    const cardY = CARD_Y_MM * px;
+    const cardX = VIS_X_MM * px;
+    const cardY = VIS_Y_MM * px;
     const cw = MONTAGE_CELL_MM_W * px, ch = MONTAGE_CELL_MM_H * px;
     const r = MONTAGE_RADIUS_MM * px;
     for (let i = 0; i < 4; i++) {
@@ -283,6 +298,52 @@ export class CompositingService {
   async encodeRaw(source: HTMLCanvasElement | HTMLImageElement): Promise<Blob> {
     const { canvas } = this.renderBase(source);
     return this.toJpegBlob(canvas, 0.95);
+  }
+
+  /**
+   * Page d'impression (spéc §1.1) d'un fichier enregistré. Photo simple : page
+   * blanche 3:2 où la photo couvre la zone VISIBLE de la carte, centrée dessus
+   * — la SELPHY décale l'image, on compense ici. Photomaton : le fichier EST
+   * déjà une page (grille placée par composeMontage) → `null`, imprimé tel quel.
+   */
+  async printPage(bytes: Uint8Array, isPage?: boolean): Promise<Uint8Array | null> {
+    if (isPage) return null;
+    const bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
+    try {
+      if (isPage === undefined && this.looksLikePage(bmp)) return null;
+      const W = PHOTO_MAX_W;
+      const H = Math.round(W * PAGE_MM_H / PAGE_MM_W);
+      const px = W / PAGE_MM_W;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(bmp, PHOTO_ON_PAGE_X_MM * px, PHOTO_ON_PAGE_Y_MM * px,
+        PHOTO_ON_PAGE_W_MM * px, PHOTO_ON_PAGE_H_MM * px);
+      const blob = await this.toJpegBlob(c, 0.95);
+      return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+      bmp.close();
+    }
+  }
+
+  /** Anciens photomatons (sans le drapeau `page`) : la page a une marge
+   *  blanche pure à gauche (≥ 13 mm) qu'une photo n'a pratiquement jamais. */
+  private looksLikePage(bmp: ImageBitmap): boolean {
+    const w = 40, h = 200;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    // Bande gauche de 4 % de la largeur, toute la hauteur.
+    ctx.drawImage(bmp, 0, 0, bmp.width * 0.04, bmp.height, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false;
+    }
+    return true;
   }
 
   /** Réduction 3:2 → THUMB_W×THUMB_H (miniature de grille). */

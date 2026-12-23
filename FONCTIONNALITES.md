@@ -8,7 +8,7 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Aperçu caméra live | ✅ *(testé le 2026-12-06 : 60 i/s en 1080p)* | **Canon EOS R10 → sortie HDMI → boîtier de capture Guermok (UVC, USB 3.0)**, lu par **`getUserMedia` dans un `<video>`** 1920×1080 @ 60, `object-fit: cover` dans le cadre 3:2 (centre 3:2 du 16:9 du R10). MJPEG par défaut ; YUYV non compressé en option (`PB_YUYV=1` : +46 % de détail, ~52 i/s, mais réinitialisations USB du boîtier constatées). Boîtier absent/réinitialisé : nouvel essai chaque seconde pendant 10 s avant le secours USB. **Aperçu plein écran ou carte exacte** (réglage admin « Aperçu plein écran », défaut oui ; toujours carte exacte en mode admin pour placer la déco). **Cadre plein écran** (2026-12-10) : 1920×1280, plus de bandes noires, ~8 % haut/bas hors écran mais imprimés. Masqué (« Connexion… ») tant qu'aucune image valide n'est arrivée (~5 s de calage). **Secours** : 25 s sans image HDMI ou boîtier absent → live view USB `gphoto2` dans un `<canvas>` + pastille « ⚠ Aperçu USB ». Cadre 3:2 entre les barres, jamais recouvert, partagé avec le calque de décos (WYSIWYG). Aucun miroir. AF continu de l'appareil activé automatiquement. |
+| Aperçu caméra live | ✅ *(testé le 2026-12-06 : 60 i/s en 1080p)* | **Canon EOS R10 → sortie HDMI → boîtier de capture Guermok (UVC, USB 3.0)**, lu par **`getUserMedia` dans un `<video>`** 1920×1080 @ 60, `object-fit: cover` dans le cadre 3:2 (centre 3:2 du 16:9 du R10). MJPEG par défaut ; YUYV non compressé en option (`PB_YUYV=1` : +46 % de détail, ~52 i/s, mais réinitialisations USB du boîtier constatées). Boîtier absent/réinitialisé : nouvel essai chaque seconde pendant 10 s avant le secours USB. **Aperçu plein écran ou carte exacte** (réglage admin « Aperçu plein écran », défaut oui ; toujours carte exacte en édition d'une déco). **Cadre plein écran** (2026-12-10) : 1920×1280, plus de bandes noires, ~8 % haut/bas hors écran mais imprimés. Masqué (« Connexion… ») tant qu'aucune image valide n'est arrivée (~5 s de calage). **Secours** : 25 s sans image HDMI ou boîtier absent → live view USB `gphoto2` dans un `<canvas>` + pastille « ⚠ Aperçu USB ». Cadre 3:2 entre les barres, jamais recouvert, partagé avec le calque de décos (WYSIWYG). Aucun miroir. AF continu de l'appareil activé automatiquement. |
 | Déclenchement réel | ✅ *(à tester dans la borne)* | Fin du décompte (« 0 ») → déclenchement USB `eosremoterelease=Immediate` (24 MP, timeout 10 s). Aperçu HDMI **non coupé** (noir ~0,25 s à l'obturation) ; en secours USB, live view suspendu puis relancé. Indicateur « Développement… ». |
 | Photo de secours | ✅ *(à tester)* | Si l'appareil échoue : photo depuis la dernière image de l'aperçu + message traduit (« Appareil occupé », « ne répond pas »…, spéc §13.5) affiché en revue. |
 | Orientation | ✅ | **Rotation retirée** (2026-12-10) : appareil toujours à l'endroit. **Aucun miroir** (2026-12-06) : aperçu et photo à l'endroit. **Zoom de recadrage retiré** (2026-12-10) : image entière (le bandeau « Pas de carte » du R10 n'est plus masqué → carte SD dans l'appareil). |
@@ -19,7 +19,7 @@
 | Flash visuel + son d'obturateur | ✅ | Écran **blanc dès l'ordre de déclenchement (fin du décompte), tenu jusqu'à l'arrivée de la photo** (0,8 s min, 3 s max, + 250 ms ; ~2,2-2,9 s mesurés), puis fondu 0,3 s : cache les infos que le R10 incruste sur le HDMI pendant la prise (2026-12-10). Son d'obturateur à l'obturation (0,7 s). |
 | Écran de revue (review) avant sauvegarde | ✅ | Aperçu du résultat avant de garder. |
 | Garder / reprendre | ✅ | « Garder » sauvegarde toutes les photos ; « Refaire » repart en aperçu. Boutons verrouillés pendant l'enregistrement (anti double-tap). |
-| Revue après capture | ✅ *(2026-12-10)* | **Carte exacte** : ratio 148×100, bords perdus du tirage retirés (93,38 % × 94,64 % du fichier, valeurs calculées) — ce qui sort sur le papier, photomaton compris. Une seule image (plus de grille 2×2 ni de zoom). |
+| Revue après capture | ✅ *(2026-12-21)* | **Carte exacte** : zone imprimée MESURÉE (rapport ≈ 1,526) — ce qui sort sur le papier, photomaton compris ; photo simple ≈ entière (0,8 mm rognés en haut/bas). Une seule image (plus de grille 2×2 ni de zoom). |
 | Garder & imprimer | ✅ | Sauvegarde puis imprime la version décorée de chaque photo (1 copie) ; s'arrête au premier refus de l'imprimante avec le message CUPS réel. La photo reste enregistrée. |
 | Dossier photos par journée | ✅ *(2026-12-10)* | Copie de chaque photo gardée dans `~/Desktop/Photos PhotoBooth/<AAAA-MM-JJ>/avec-deco/` et `…/sans-deco/`, journée **de midi à midi** (soirée + lendemain matin ensemble). Nom `AAAA-MM-JJ_HHhMMmSS.jpg` (`_2`, `_3`… en rafale). Indépendant de la galerie (supprimer en galerie ne retire pas la copie). Photos antérieures au 2026-12-10 non copiées. |
 | Démarrage automatique | ✅ *(2026-12-10)* | Lancée à l'ouverture de session (autologin) par `~/.config/autostart/photobooth.desktop`, 8 s après ; journal `~/.cache/photobooth.log`. Instance unique : une 2e (icône du bureau) se ferme et remet la 1re au premier plan. |
@@ -31,7 +31,7 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Admin → onglet **Décoration** : ajouter, supprimer chacune). Chacune placée / tournée / agrandie séparément en la faisant glisser sur l'aperçu en mode admin (enregistré au relâcher). `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
+| Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Réglages → **Décoration** : ajouter, éditer, supprimer avec confirmation). **« Éditer »** *(2026-12-23)* ouvre l'aperçu avec cette seule déco modifiable, les autres estompées et verrouillées : glisser, poignées ⟳ / ↘, barre du bas (taille, rotation, « Centrer et redresser »). « Terminer » en haut à gauche. `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
 | Obligatoires / facultatives | ✅ | **Une seule règle pour toutes** : réglage admin « Obligatoires » (`officialDecoMandatory`). Oui : toujours affichées, pas de bouton invité. Non : bouton rond icône seule (✦) à gauche de la barre du bas, affiche/retire **toutes** les décos ; revient à « affichées » après chaque prise. Jamais en rafale ×4. |
 | Visible pendant le décompte | ✅ | L'invité pose avec ; masquée en revue seulement. Sur la photo si affichée au déclenchement. |
 | ~~Stickers / textes / verrouillage~~ | 🗑️ | Retirés (2026-12-10 : stickers, sélecteur, placement admin ; textes avant). `customStickers` de `settings.json` ignoré. |
@@ -44,21 +44,21 @@
 | Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
 | Suppression | ✅ | Supprime fichiers + métadonnées. |
 | Compteur de photos (badge) | ✅ | Synchronisé avec la capture. |
-| Impression | ✅ | `PHOTOS_DIR` unique (`electron/main.js`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |
+| Impression | ✅ | **Recentrée** *(2026-12-21)* : la SELPHY décale l'image (13,5 mm perdus à gauche, 0,5 à droite, 5,5 en haut/bas, mesuré) ; photo simple → page composée à l'envoi, photo posée sur la zone visible (fichier temporaire) ; photomaton → grille déjà placée. `PHOTOS_DIR` unique (`electron/main.js`). Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |
 | Fiabilité impression | ✅ | `electron/printer.js` : vérifie l'état avant d'empiler, déduplique, suit le travail jusqu'à sa sortie réelle (`printed` seulement à ce moment). Bandeau d'état en galerie, surveillance après envoi (`PrintWatchService`), onglet Imprimante en admin (vider / réactiver). |
 
 ## 4. ~~Éditeur photo~~
 
 🗑️ Retiré le 2026-12-10 avec les stickers (il ne servait qu'à en ajouter) ; plus de bouton « Éditer » en galerie.
 
-## 5. Administration (`features/admin`, `pin-modal`)
+## 5. Administration (`features/admin`)
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Verrouillage par PIN | ✅ | **Un seul code** (2026-12-06) : « 🔒 Admin » → PIN → mode admin + « ⚙ Réglages » sans second code. PIN par défaut `1234`, stocké dans `settings.json`, jamais affiché aux invités. |
+| Accès aux réglages | ✅ *(2026-12-21)* | **Sans code** : petite icône ⚙ en haut à gauche → panneau des réglages, menu à gauche (Affichage, Décoration, Appareil photo, Imprimante), réglages enregistrés dès qu'on les touche *(refondu le 2026-12-23)*. N'active plus le déplacement des décos. Code PIN et `pin-modal` supprimés (`adminPin` ignoré). |
 | Thème | ✅ | `studio` uniquement (tokens CSS appliqués à la racine). Festif/Minimal et le sélecteur retirés (spéc §7). |
-| Couleur d'accent personnalisée | ✅ | `accentOverride`. |
-| Décorations officielles | ✅ | Onglet « Décoration » (2026-12-10) : « Obligatoires » oui/non, liste des images sur damier avec « Supprimer », « + Ajouter une image ». Remplace l'onglet « Stickers » et `official-editor`. |
+| ~~Couleur d'accent personnalisée~~ | 🗑️ | Retirée le 2026-12-23 (demande) ; couleur du thème, `accentOverride` ignoré. |
+| Décorations officielles | ✅ | Onglet « Décoration » (2026-12-10) : interrupteur « Toujours sur la photo », cartes sur damier avec « Éditer » / « Supprimer », « + Ajouter une image ». Remplace l'onglet « Stickers » et `official-editor`. |
 
 ## 6. Backend
 

@@ -13,8 +13,8 @@
        Aperçu = live view du Canon (gphoto2), décodé et peint dans un <canvas>
        par CameraService — pas d'<img> (plafond ~33 img/s, spéc §3ter). -->
   <!-- .card-frame = ce que montre l'écran. Plein écran : tout l'écran.
-       Carte exacte (réglage, ou mode admin) : la carte 148×100 imprimée ;
-       le cadre 3:2 (.stage-frame) déborde alors de ses bords perdus. -->
+       Carte exacte (réglage, ou édition d'une déco) : la zone imprimée de la carte ;
+       le cadre 3:2 (.stage-frame) y est posé comme sur la page d'impression. -->
   <div class="card-frame">
   <div class="stage-frame">
     <!-- Aperçu HDMI (normal) : flux du boîtier de capture lu par getUserMedia
@@ -90,11 +90,15 @@
   @if (phase() === 'preview') {
     <div class="top-bar">
       <div class="top-bar-left">
-        @if (decoService.adminUnlocked()) {
-          <button class="pb-pill-btn active" (click)="toggleAdmin()">🔓 Quitter admin</button>
-          <button class="pb-pill-btn" (click)="openAdmin.emit()">⚙ Réglages</button>
+        @if (decoService.editing()) {
+          <!-- Édition d'une déco (spéc §6) : seule sortie, enregistre. -->
+          <button class="pb-pill-btn active" (click)="finishEdit()">Terminer</button>
         } @else {
-          <button class="pb-pill-btn" (click)="toggleAdmin()">🔒 Admin</button>
+        <!-- Réglages (spéc §9) : ouvre le panneau, ne rend rien déplaçable. -->
+        <button class="pb-pill-btn settings-icon"
+          aria-label="Réglages" title="Réglages" (click)="openAdmin.emit()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
         }
       </div>
 
@@ -103,10 +107,12 @@
         @if (camera.source() === 'usb') {
           <button class="pb-pill-btn source-warn" (click)="explainUsbFallback()">⚠ Aperçu USB</button>
         }
+        @if (!decoService.editing()) {
         <button class="pb-pill-btn" (click)="openGallery.emit()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="1.5"/><path d="M3 17l5-4 4 3 4-5 5 6"/></svg>
           Galerie ({{ photoCount() }})
         </button>
+        }
       </div>
     </div>
   }
@@ -115,7 +121,22 @@
        Posée SOUS le cadre photo, jamais dessus : l'invité voit toute la photo,
        décos comprises (WYSIWYG). Mode à gauche, déclencheur au centre,
        minuteur à droite. -->
-  @if (phase() === 'preview') {
+  @if (phase() === 'preview' && decoService.editing(); as d) {
+    <!-- Édition d'une déco : remplace le déclencheur (pas de photo par erreur). -->
+    <div class="edit-bar">
+      <div class="edit-group">
+        <button class="edit-btn" aria-label="Réduire" (pointerdown)="hold('scale', -1)">−</button>
+        <span class="edit-value">Taille<b>{{ d.scale * 22 | number:'1.0-0' }} %</b></span>
+        <button class="edit-btn" aria-label="Agrandir" (pointerdown)="hold('scale', 1)">+</button>
+      </div>
+      <div class="edit-group">
+        <button class="edit-btn" aria-label="Pivoter à gauche" (pointerdown)="hold('rotate', -1)">↺</button>
+        <span class="edit-value">Rotation<b>{{ d.rotate | number:'1.0-0' }}°</b></span>
+        <button class="edit-btn" aria-label="Pivoter à droite" (pointerdown)="hold('rotate', 1)">↻</button>
+      </div>
+      <button class="edit-btn wide" (click)="centerDeco()">Centrer et redresser</button>
+    </div>
+  } @else if (phase() === 'preview') {
     <div class="control-deck">
       <div class="deck-left">
       <!-- Déco officielle facultative : l'invité l'affiche ou non (spéc §6).
@@ -166,16 +187,6 @@
     </div>
   }
 
-  <!-- ── PIN modal ── -->
-  @if (pinOpen()) {
-    <app-pin-modal
-      title="Mode admin"
-      subtitle="Entre le code admin pour placer la décoration officielle et ouvrir les réglages"
-      (success)="onPinSuccess()"
-      (cancel)="pinOpen.set(false)"
-    ></app-pin-modal>
-  }
-
   <!-- ── REVIEW ── -->
   @if (phase() === 'review') {
     <div class="review-overlay">
@@ -185,12 +196,12 @@
           <div class="review-title">Tu la gardes ?</div>
         </div>
 
-        <!-- Carte EXACTE (spéc §1.1) : bords perdus retirés, ratio 148×100 —
-             photo simple ou photomaton, tel qu'imprimé. -->
+        <!-- Carte EXACTE (spéc §1.1) : zone visible mesurée de la carte —
+             photo simple ou photomaton (page entière), tel qu'imprimé. -->
         <div class="review-stage">
           @if (capturedPhotos()[0]; as p) {
             <div class="review-frame">
-              <img [src]="p.previewUrl" class="review-thumb" decoding="async" />
+              <img [src]="p.previewUrl" class="review-thumb" [class.page]="captureMode() === 'burst'" decoding="async" />
             </div>
           }
         </div>

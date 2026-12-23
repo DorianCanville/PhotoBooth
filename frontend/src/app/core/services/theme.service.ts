@@ -76,13 +76,9 @@ const THEMES: Record<ThemeName, ThemeTokens> = {
 export class ThemeService {
   readonly currentTheme = signal<ThemeName>('studio');
 
-  apply(name: ThemeName, accentOverride?: string): void {
+  apply(name: ThemeName): void {
     this.currentTheme.set(name);
-    const t = { ...THEMES[name] };
-    if (accentOverride) {
-      t.accent = accentOverride;
-      t.shutterCore = accentOverride;
-    }
+    const t = THEMES[name];
     const r = document.documentElement;
     r.style.setProperty('--pb-bg',            t.bg);
     r.style.setProperty('--pb-bg-grad',       t.bgGrad);

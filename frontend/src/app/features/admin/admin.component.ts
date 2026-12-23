@@ -2,7 +2,6 @@ import { Component, OnInit, OnDestroy, signal, inject, output } from '@angular/c
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StorageService, PrinterStatus } from '../../core/services/storage.service';
-import { ThemeService } from '../../core/services/theme.service';
 import { DecorationService } from '../../core/services/decoration.service';
 import { CameraService } from '../../core/services/camera.service';
 
@@ -17,14 +16,18 @@ type AdminTab = 'settings' | 'deco' | 'camera' | 'printer';
 })
 export class AdminComponent implements OnInit, OnDestroy {
   protected storage = inject(StorageService);
-  protected theme = inject(ThemeService);
   protected decoService = inject(DecorationService);
   protected camera = inject(CameraService);
 
   close = output<void>();
 
   activeTab = signal<AdminTab>('settings');
-  tabs: AdminTab[] = ['settings', 'deco', 'camera', 'printer'];
+  readonly tabs: { id: AdminTab; label: string }[] = [
+    { id: 'settings', label: 'Affichage' },
+    { id: 'deco', label: 'Décoration' },
+    { id: 'camera', label: 'Appareil photo' },
+    { id: 'printer', label: 'Imprimante' },
+  ];
 
   // ── Imprimante ─────────────────────────────────────────────────────────────
   // Panneau de dépannage ajouté après l'emballement de la file du 2026-09-09
@@ -36,8 +39,9 @@ export class AdminComponent implements OnInit, OnDestroy {
   printerError = signal<string | null>(null);
   private printerWatch?: number;
 
-  // Settings
-  accentColor = signal('#d4a574');
+  /** Déco dont la suppression attend une confirmation (2e appui). */
+  confirmDelete = signal<string | null>(null);
+
   /** Aperçu en direct plein écran (« cover ») ; non = carte exacte (spéc §1.1). */
   previewFull = signal(true);
 
@@ -48,7 +52,6 @@ export class AdminComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     const s = await this.storage.getSettings();
-    this.accentColor.set((s['accentOverride'] as string) || '#d4a574');
     this.previewFull.set(s['previewFullScreen'] !== false);
     await this.decoService.loadFromStorage();
     void this.refreshPrinter();
@@ -141,18 +144,28 @@ export class AdminComponent implements OnInit, OnDestroy {
     return String(Math.floor(ageMs / 60000));
   }
 
-  async saveSettings(): Promise<void> {
-    await this.storage.saveSettings({
-      theme: 'studio',
-      accentOverride: this.accentColor(),
-      previewFullScreen: this.previewFull(),
-    });
-    this.camera.fullScreenPreview.set(this.previewFull());
-    this.theme.apply('studio', this.accentColor());
-    // « Enregistrer » = terminé : ferme le panneau ET quitte le mode admin
-    // (retour direct à l'écran invité).
-    this.decoService.lockAdmin();
+  selectTab(t: AdminTab): void {
+    this.activeTab.set(t);
+    this.confirmDelete.set(null);
+  }
+
+  /** Appliqué et enregistré immédiatement (spéc §9). */
+  async setPreviewFull(full: boolean): Promise<void> {
+    this.previewFull.set(full);
+    this.camera.fullScreenPreview.set(full);
+    await this.storage.saveSettings({ previewFullScreen: full });
+  }
+
+  /** « Éditer » : retour à l'aperçu, cette seule déco modifiable (spéc §6). */
+  editDeco(id: string): void {
+    this.decoService.startEdit(id);
     this.close.emit();
+  }
+
+  async deleteDeco(id: string): Promise<void> {
+    if (this.confirmDelete() !== id) { this.confirmDelete.set(id); return; }
+    this.confirmDelete.set(null);
+    await this.decoService.removeOfficial(id);
   }
 
   /** Ajout d'une image officielle (centrée, à placer ensuite sur l'aperçu). */

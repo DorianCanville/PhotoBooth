@@ -86,15 +86,19 @@ Avant de modifier un comportement, lis la section concernée de
 - **Décorations** (2026-12-10) : **plus de stickers** — seules les décorations
   officielles existent : une ou plusieurs images placées par l'admin, **même
   règle on/off pour toutes** (obligatoires, ou au choix de l'invité via le
-  bouton rond du bas). Ne pas réintroduire de stickers sans demande. Voir
+  bouton rond du bas). **Rien n'est déplaçable sur l'aperçu** sauf la déco
+  ouverte par Réglages → Décoration → « Éditer » (`editingId`, 2026-12-23),
+  jusqu'à « Terminer ». Ne pas réintroduire de stickers sans demande. Voir
   SPECIFICATION.md §6.
 - **Format de sortie 3:2** (natif Canon ET page d'impression du pilote
-  SELPHY, 158,5 × 105,7 mm). La carte (148 × 100 mm) n'en garde que le centre :
-  **93,38 % × 94,64 %** (calculé, pas mesuré — `PRINT_VISIBLE_W/H` dans
-  `compositing.service.ts` = `--pb-print-vw/vh` dans `styles.scss`). La
+  SELPHY, 158,5 × 105,7 mm). La SELPHY **décale** l'image : perdus **13,5 mm
+  à gauche, 0,5 à droite, 5,5 en haut/bas** (MESURÉ le 2026-12-21, carte test
+  — `PRINT_LOST_*_MM` dans `compositing.service.ts`, source unique des
+  variables CSS). **Toute impression est recentrée** : photo simple posée sur la
+  zone visible à l'envoi (`printPage`), photomaton placé dedans. La
   **revue montre la carte exacte** ; l'aperçu en direct est plein écran
   (« cover ») ou carte exacte selon le réglage admin `previewFullScreen`, et
-  **toujours carte exacte en mode admin**. Rafale ×4 = **photomaton 2×2 sans
+  **toujours carte exacte en édition d'une déco**. Rafale ×4 = **photomaton 2×2 sans
   déco**. Écran 1920×1080. Voir SPECIFICATION.md §1.1 et §4.
 - **Démarrage automatique** (2026-12-10) : `~/.config/autostart/photobooth.desktop`
   (hors dépôt, autologin labwc) lance `run.sh` 8 s après l'ouverture de session,
@@ -118,7 +122,7 @@ HTTP ni de mode « dev navigateur » fonctionnel.
   (logique : photos, réglages, impression, IPC), `camera.js` (flux caméra),
   `preload.js` (pont `window.photobooth`).
 - **Frontend** : Angular 21 standalone + signals (`PhotoBooth/frontend`).
-- **Réglages de borne** : `PhotoBooth/settings.json` (décos officielles, PIN, aperçu plein écran) —
+- **Réglages de borne** : `PhotoBooth/settings.json` (décos officielles, aperçu plein écran ; plus de PIN depuis le 2026-12-21) —
   hors git.
 - *(Supprimés le 2026-09-06 : le backend Express `backend/` et les maquettes
   `photobooth/*.jsx`.)*

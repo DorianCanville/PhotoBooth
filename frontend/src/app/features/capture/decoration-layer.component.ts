@@ -8,21 +8,22 @@ import { Decoration } from '../../core/services/compositing.service';
 
 /**
  * Calque des décorations officielles (spéc §6, refondu le 2026-12-10 : plus de
- * stickers, plusieurs décos possibles). Les affiche si elles sont actives ; en
- * MODE ADMIN seulement, chacune se déplace / pivote / redimensionne
- * (enregistré au relâcher).
+ * stickers, plusieurs décos possibles). Les affiche si elles sont actives. Seule
+ * la déco en cours d'ÉDITION (`editingId`) se déplace / pivote / redimensionne
+ * (enregistré au relâcher) ; les autres sont verrouillées et estompées.
  */
 @Component({
   selector: 'app-decoration-layer',
   standalone: true,
   imports: [CommonModule],
   template: `
-<div #container class="deco-layer" (pointerdown)="onLayerDown($event)">
+<div #container class="deco-layer">
   @for (d of decos(); track d.id) {
     <div
       class="deco-item"
-      [class.selected]="canMove() && selectedId() === d.id"
-      [class.locked]="!canMove()"
+      [class.selected]="isEdited(d)"
+      [class.locked]="!isEdited(d)"
+      [class.dimmed]="!!decoService.editing() && !isEdited(d)"
       [style.left.%]="d.x"
       [style.top.%]="d.y"
       [style.transform]="itemTransform(d)"
@@ -31,7 +32,7 @@ import { Decoration } from '../../core/services/compositing.service';
       @if (imageUrl(d); as url) {
         <img [src]="url" class="deco-img" [style.width.px]="baseSize() * d.scale" />
       }
-      @if (canMove() && selectedId() === d.id) {
+      @if (isEdited(d)) {
         <div class="deco-handles">
           <span class="rotate-line"></span>
           <div class="handle handle-rotate" (pointerdown)="onRotateDown($event, d)">⟳</div>
@@ -53,15 +54,12 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
   private resizeObs?: ResizeObserver;
 
   baseSize = computed(() => this.stageWidth() * 0.22);
-  /** Déco sélectionnée (mode admin) : poignées pivoter / agrandir. */
-  selectedId = signal<string | null>(null);
 
-  /** Décos à afficher : les officielles si actives (en admin : toujours, pour
-   *  les placer). Même règle on/off pour toutes (spéc §6). */
+  /** Décos à afficher : les officielles si actives (en édition : toujours). Même règle on/off pour toutes (spéc §6). */
   decos = computed(() =>
-    this.decoService.officialActive() || this.decoService.adminUnlocked()
+    this.decoService.officialActive() || this.decoService.editing()
       ? this.decoService.officialDecos() : []);
-  canMove = computed(() => this.decoService.adminUnlocked());
+  isEdited(d: Decoration): boolean { return this.decoService.editingId() === d.id; }
 
   ngOnInit(): void {
     void this.decoService.loadFromStorage();
@@ -95,12 +93,6 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
       return deco.imageUrl;
     }
     return null;
-  }
-
-  onLayerDown(e: PointerEvent): void {
-    if ((e.target as HTMLElement).classList.contains('deco-layer')) {
-      this.selectedId.set(null);
-    }
   }
 
   // ── Suivi de geste commun (déplacer / pivoter / redimensionner) ───────────────
@@ -153,10 +145,9 @@ export class DecorationLayerComponent implements OnInit, AfterViewInit, OnDestro
 
   // ── Déplacer (admin) ─────────────────────────────────────────────────────
   onDecoDown(e: PointerEvent, d: Decoration): void {
-    if (!this.canMove()) return; // invité : la déco ne capte rien
+    if (!this.isEdited(d)) return; // verrouillée
     e.stopPropagation();
     e.preventDefault();
-    this.selectedId.set(d.id);
     if ((e.target as HTMLElement).dataset['handle']) return;
 
     const rect = this.containerRef.nativeElement.getBoundingClientRect();

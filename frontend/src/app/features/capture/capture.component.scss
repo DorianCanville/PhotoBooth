@@ -38,26 +38,29 @@
   height: var(--pb-stage-h);
   background: #000;
   overflow: hidden;
-  pointer-events: none; /* seule la déco (mode admin) capte les gestes */
+  pointer-events: none; /* seule la déco en édition capte les gestes */
 }
 
-/* Carte exacte (réglage « Aperçu plein écran » = non, ou mode admin) : la
-   plus grande carte 148×100 de l'écran ; le cadre 3:2 la déborde de ses bords
-   perdus, exactement comme sur le papier. */
+/* Carte exacte (réglage « Aperçu plein écran » = non, ou édition d'une déco) : la
+   plus grande carte (zone visible MESURÉE, rapport --pb-card-ratio ≈ 1,526)
+   de l'écran ; la photo 3:2 y est posée comme sur la page d'impression
+   (--pb-photo-*, ≈ 0,8 mm rognés en haut et en bas). Spéc §1.1. */
 .capture-root.exact {
   .card-frame {
+    --pb-card-w: min(100cqw, calc(var(--pb-card-ratio) * 100cqh));
+    --pb-card-h: min(100cqh, calc(100cqw / var(--pb-card-ratio)));
     inset: auto;
-    width: min(100cqw, 148cqh);
-    height: min(100cqh, 67.5676cqw);
-    left: calc((100cqw - min(100cqw, 148cqh)) / 2);
-    top: calc((100cqh - min(100cqh, 67.5676cqw)) / 2);
+    width: var(--pb-card-w);
+    height: var(--pb-card-h);
+    left: calc((100cqw - var(--pb-card-w)) / 2);
+    top: calc((100cqh - var(--pb-card-h)) / 2);
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
   }
   .stage-frame {
-    width: var(--pb-print-w);
-    height: var(--pb-print-h);
-    left: var(--pb-print-left);
-    top: var(--pb-print-top);
+    width: var(--pb-photo-w);
+    height: var(--pb-photo-h);
+    left: var(--pb-photo-left);
+    top: var(--pb-photo-top);
   }
 }
 
@@ -191,11 +194,65 @@
     padding: 14px 24px; font-size: 18px; gap: 10px;
     svg { width: 23px; height: 23px; }
   }
+  /* Petite icône de réglages (2026-12-21, plus de code admin). */
+  .pb-pill-btn.settings-icon {
+    padding: 0; width: 52px; height: 52px; justify-content: center;
+    opacity: 0.75;
+    svg { width: 24px; height: 24px; }
+  }
 }
 
 .pb-pill-btn.danger {
   color: var(--pb-danger);
   border-color: var(--pb-danger);
+}
+
+/* ── Barre d'édition d'une déco (spéc §6) ── */
+.edit-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  z-index: 15;
+}
+.edit-group {
+  display: flex;
+  align-items: center;
+  border-radius: var(--pb-r-pill);
+  background: #161618;
+  border: 1px solid var(--pb-border-strong);
+}
+.edit-btn {
+  appearance: none;
+  width: 68px;
+  height: 68px;
+  border: none;
+  border-radius: var(--pb-r-pill);
+  background: transparent;
+  color: var(--pb-text);
+  font-family: var(--pb-font-ui);
+  font-size: 30px;
+  cursor: pointer;
+  touch-action: none;
+  &:active { background: var(--pb-surface-hover); }
+  &.wide {
+    width: auto;
+    padding: 0 28px;
+    font-size: 18px;
+    font-weight: 600;
+    background: #161618;
+    border: 1px solid var(--pb-border-strong);
+    &:active { background: #2a2a2d; }
+  }
+}
+.edit-value {
+  min-width: 92px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--pb-text-muted);
+  b { display: block; font-size: 20px; color: var(--pb-text); font-variant-numeric: tabular-nums; }
 }
 
 /* ── Barre de commandes (bande du bas, sous la photo) ── */
@@ -384,12 +441,13 @@
   justify-content: center;
 }
 
-/* Carte EXACTE (spéc §1.1) : ratio 148×100, et l'image 3:2 débordée de ses
-   bords perdus, à la position mesurée (--pb-print-*, posées par
-   applyPrintGeometryCss() depuis compositing.service.ts). */
+/* Carte EXACTE (spéc §1.1) : zone visible mesurée (--pb-card-ratio), la photo
+   posée comme sur la page d'impression (--pb-photo-*) ; photomaton = page
+   entière débordée de ses bords perdus (--pb-print-*). Variables posées par
+   applyPrintGeometryCss() depuis compositing.service.ts. */
 .review-frame {
-  width: min(100cqw, 148cqh);
-  aspect-ratio: 148 / 100;
+  width: min(100cqw, calc(var(--pb-card-ratio) * 100cqh));
+  aspect-ratio: var(--pb-card-ratio);
   flex-shrink: 0;
   position: relative;
   overflow: hidden;
@@ -400,10 +458,16 @@
 
 .review-thumb {
   position: absolute;
-  width: var(--pb-print-w);
-  height: var(--pb-print-h);
-  left: var(--pb-print-left);
-  top: var(--pb-print-top);
+  width: var(--pb-photo-w);
+  height: var(--pb-photo-h);
+  left: var(--pb-photo-left);
+  top: var(--pb-photo-top);
+  &.page {
+    width: var(--pb-print-w);
+    height: var(--pb-print-h);
+    left: var(--pb-print-left);
+    top: var(--pb-print-top);
+  }
   max-width: none;
   display: block;
 }

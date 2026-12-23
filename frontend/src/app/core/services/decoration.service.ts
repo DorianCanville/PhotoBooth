@@ -30,13 +30,15 @@ export class DecorationService {
   readonly guestCanToggle = computed(() =>
     this.officialDecos().length > 0 && !this.mandatory());
 
-  // ── Mode admin (un seul code, spéc §9) ─────────────────────────────────────
-  adminUnlocked = signal(false);
-  private adminPin = '1234';
+  // ── Édition d'UNE déco (spéc §6, 2026-12-23) ────────────────────────────────
+  /** Seule déco modifiable sur l'aperçu ; null = rien n'est déplaçable. */
+  editingId = signal<string | null>(null);
+  readonly editing = computed(() =>
+    this.officialDecos().find(d => d.id === this.editingId()) ?? null);
 
   private loaded?: Promise<void>;
 
-  /** Charge les décos et le PIN depuis settings.json (une fois ; `force` pour relire). */
+  /** Charge les décos depuis settings.json (une fois ; `force` pour relire). */
   loadFromStorage(force = false): Promise<void> {
     if (!this.loaded || force) this.loaded = this.doLoad();
     return this.loaded;
@@ -67,15 +69,16 @@ export class DecorationService {
       decos.forEach(d => this.compositing.cacheImage(d.sourceId!, d.imageUrl!));
       this.officialDecos.set(decos);
       this.mandatory.set(!!mandatory);
-      this.adminPin = (s['adminPin'] as string) || '1234';
     } catch { /* réglages pas encore disponibles */ }
   }
 
-  tryUnlock(pin: string): boolean {
-    if (pin === this.adminPin) { this.adminUnlocked.set(true); return true; }
-    return false;
+  startEdit(id: string): void { this.editingId.set(id); }
+
+  /** « Terminer » : enregistre et reverrouille toutes les décos. */
+  async stopEdit(): Promise<void> {
+    this.editingId.set(null);
+    await this.persist();
   }
-  lockAdmin(): void { this.adminUnlocked.set(false); }
 
   // ── Invité ───────────────────────────────────────────────────────────────
   toggleGuest(): void { this.guestShowsOfficial.update(v => !v); }

@@ -46,8 +46,7 @@ export class App implements OnInit {
     try {
       const s = await this.storage.getSettings();
       const theme = (s['theme'] as any) || 'studio';
-      const accent = (s['accentOverride'] as string) || undefined;
-      this.themeService.apply(theme, accent);
+      this.themeService.apply(theme);
       // Load initial photo count
       const photos = await this.storage.getPhotos();
       this.photoCount.set(photos.length);

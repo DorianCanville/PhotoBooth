@@ -26,26 +26,33 @@
 
 Ces règles ne doivent pas être violées sans décision explicite :
 
-1. **Photo 3:2, carte exacte en revue** — *(révisé le 2026-12-10, décision
-   commanditaire)* le fichier photo est en **3:2** (format natif du Canon et
-   page d'impression de la SELPHY). **Zone réellement imprimée** : la page du
-   pilote mesure 158,5 × 105,7 mm (449,28 × 299,52 pt) pour une carte de
-   **148 × 100 mm** : les bords tombent hors du papier. La carte visible
-   couvre **93,38 % de la largeur × 94,64 % de la hauteur** du fichier.
-   **Position (mesurée le 2026-12-10 sur un photomaton)** : la carte n'est
-   PAS centrée horizontalement — marge droite 8 mm au lieu de 3, gauche
-   coupée → carte décalée de **+5 mm** vers la droite de la page :
-   bords perdus ≈ 10,25 mm à gauche, ≈ 0,25 mm à droite (`PRINT_SHIFT_X_MM`).
-   Verticalement : supposée centrée (2,83 mm de chaque côté, non mesuré).
-   Source unique : `compositing.service.ts` (`PRINT_*`), qui pose aussi les
-   variables CSS `--pb-print-*` au démarrage.
-   - **Revue** (« Tu la gardes ? ») : montre **exactement la carte** (ratio
-     1,48, bords perdus retirés), photomaton compris.
+1. **Photo 3:2, carte exacte en revue, tirage recentré** — *(révisé le
+   2026-12-21, décision commanditaire)* le fichier photo est en **3:2** (format
+   natif du Canon et page d'impression de la SELPHY, 158,5 × 105,7 mm).
+   **Zone réellement imprimée, MESURÉE le 2026-12-21** (carte test pleine page,
+   1 couleur par mm, travail CUPS 32) : la SELPHY perd **13,5 mm à gauche,
+   0,5 mm à droite, 5,5 mm en haut et en bas** de la page (±0,5 mm) — elle
+   décale l'image vers la droite, pour **toutes** les impressions.
+   Zone visible = 144,5 × 94,7 mm de page (rapport ≈ 1,526).
+   **Recentrage** : la borne compense dans le fichier envoyé à l'imprimante.
+   - **Photo simple** : page d'impression composée à l'envoi — page blanche
+     où la photo 3:2 **couvre la zone visible, centrée dessus** (≈ 0,8 mm rognés
+     en haut et en bas, rien sur les côtés). Le fichier enregistré (galerie,
+     dossier Bureau) reste la photo entière.
+   - **Photomaton** : grille placée dans la zone visible (§4) ; le fichier est
+     déjà une page (drapeau `page`), imprimé tel quel.
+   Source unique : `compositing.service.ts` (`PRINT_LOST_*_MM`, `VIS_*`), qui
+   pose aussi les variables CSS `--pb-card-ratio`, `--pb-photo-*`,
+   `--pb-print-*` au démarrage.
+   *(Historique : 2026-12-10 carte 148 × 100 supposée centrée, puis décalage
+   +5 mm mesuré sur un photomaton et appliqué au photomaton seulement.)*
+   - **Revue** (« Tu la gardes ? ») : montre **exactement la zone imprimée**
+     (rapport ≈ 1,526), photomaton compris.
    - **Aperçu en direct** : réglage admin **« Aperçu plein écran »**
      (`previewFullScreen`, défaut oui) — oui : cadre 3:2 en « cover » sur tout
      l'écran (pas de bandes, l'invité voit un peu moins haut que la carte) ;
-     non : **carte exacte** sur toute la hauteur (≈ 1598 × 1080, bandes sur les
-     côtés). En **mode admin** l'aperçu est **toujours en carte exacte**, pour
+     non : **carte exacte** sur toute la hauteur (≈ 1648 × 1080, bandes sur les
+     côtés). En **édition d'une déco** l'aperçu est **toujours en carte exacte**, pour
      placer la décoration officielle au bon endroit.
    - Barres de boutons par-dessus l'image (fonds semi-opaques, **sans**
      `backdrop-filter`).
@@ -57,7 +64,7 @@ Ces règles ne doivent pas être violées sans décision explicite :
    est suspendu le temps d'un déclenchement. *(Les interdits CSI — résolution
    variable, stop/start en boucle, still mode — restent dans l'historique §3bis.)*
 3. **Simplicité d'usage** — parcours sans friction pour un invité : aperçu →
-   déclencher → revue → garder/imprimer. Les réglages avancés sont derrière le PIN admin.
+   déclencher → revue → garder/imprimer. Les réglages avancés sont derrière une petite icône ⚙ (sans code depuis le 2026-12-21).
 4. **Persistance fiable** — une photo « gardée » ne doit jamais être perdue ;
    métadonnées et fichiers cohérents.
 
@@ -177,9 +184,9 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   l'aperçu a été écarté : relire les pixels du `<video>` coûte trop cher.)*
 - Rafale : **4 photos** (figé), intervalle ~2 s, mini-décompte 2 s entre prises.
 - **Photomaton** *(2026-12-10, décision commanditaire)* : la rafale produit
-  **UNE carte** : grille **2×2** sur la carte 148 × 100 mm, fond **blanc**,
+  **UNE carte** : grille **2×2** dans la zone visible mesurée (§1.1), fond **blanc**,
   marge extérieure 3 mm, **2,5 mm** entre les photos, **coins arrondis 2 mm**,
-  chaque photo recadrée au centre (« cover ») dans sa case (69,75 × 45,75 mm).
+  chaque photo recadrée au centre (« cover ») dans sa case (≈ 68,0 × 43,1 mm de page).
   La grille est calculée dans la zone visible de la carte (§1.1) ; le reste de
   la page (bords perdus) est blanc. **Décoration officielle forcément
   désactivée** en rafale (bouton et calque masqués, rien d'incrusté).
@@ -205,8 +212,14 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   avec sa propre position / taille / rotation. **Plus aucun sticker** :
   l'invité ne pose, n'importe ni ne déplace rien. Plus de texte.
 - Position en **% du cadre 3:2** (indépendante de la résolution de sortie),
-  échelle et rotation : réglées par l'**admin** en faisant glisser chaque
-  image sur l'aperçu (mode admin), enregistrées dans `settings.json`.
+  échelle et rotation : réglées **une déco à la fois** *(2026-12-23)* : Réglages
+  → « Décoration » → **« Éditer »** sur la déco voulue → l'aperçu s'ouvre avec
+  **cette seule déco** modifiable (les autres restent visibles, estompées et
+  verrouillées). Glisser pour déplacer, poignées ⟳ / ↘, et barre du bas
+  (taille − / +, rotation ↺ / ↻, « Centrer et redresser »), indispensable aux
+  grands cadres dont les poignées sortent de l'écran. Déclencheur, galerie et
+  réglages sont masqués pendant l'édition. **« Terminer »** (en haut à gauche)
+  enregistre et revient à l'écran invité. Enregistré dans `settings.json`.
 - **Une seule règle d'affichage pour toutes** :
   - **obligatoire** (`officialDecoMandatory`, réglé par l'admin) → toutes
     toujours sur l'aperçu et les photos, aucun bouton pour l'invité ;
@@ -235,7 +248,7 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 
 ## 7bis. Galerie
 
-- **Suppression** : réservée à l'**admin** (PIN requis). L'invité ne peut pas
+- **Suppression** : réservée à l'**admin** (mode admin, sans code depuis le 2026-12-21). L'invité ne peut pas
   supprimer une photo. *(Divergence avec l'actuel : aujourd'hui n'importe qui peut
   supprimer — à corriger.)*
 - **Plus de ré-édition** *(2026-12-10)* : l'éditeur servait à ajouter des
@@ -246,8 +259,10 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 ## 8. Impression
 
 - Via `lp -d <PRINTER_NAME> -n 1 -o StpiShrinkOutput=Expand <fichier>` : le
-  fichier 3:2 remplit la page 3:2 du pilote (158,5 × 105,7 mm) ; la carte
-  148 × 100 mm en garde le centre (§1.1).
+  fichier 3:2 remplit la page 3:2 du pilote (158,5 × 105,7 mm). Photo simple :
+  le fichier envoyé est une **page recentrée** composée à l'envoi (§1.1), écrite
+  dans un fichier temporaire supprimé dès que CUPS l'a reçue ; photomaton :
+  fichier tel quel.
 - **Choix de la version à imprimer** : décorée (`<id>.jpg`) **ou** brute (`<id>_raw.jpg`).
 - **Copies** : **toujours 1** (pas de sélecteur de copies).
 - Au succès : marquer `printed = true` dans les métadonnées.
@@ -257,15 +272,21 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 
 ## 9. Administration
 
-- Accès par **PIN** (défaut `1234`, modifiable, stocké en clair dans `settings.json` —
-  acceptable pour une borne locale hors-ligne). **Changement du PIN imposé à la
-  première configuration.**
-- *(2026-12-06)* **Un seul code** : « 🔒 Admin » → PIN une fois → mode admin
+- *(2026-12-21, demande : « retire le système de code admin, laisse juste un
+  petit logo de réglages »)* **Plus de code** : une **petite icône ⚙** (52 px,
+  en haut à gauche de l'aperçu) ouvre les réglages. *(2026-12-23 : ouvrir les
+  réglages **ne rend plus les décos déplaçables** ; il faut passer par
+  « Éditer », §6. « Mode admin » = édition d'une déco.)* Chaque réglage est
+  enregistré **dès qu'on le touche** (plus de bouton « Enregistrer »). N'importe quel invité peut l'ouvrir (choix
+  assumé). La clé `adminPin` de `settings.json` est ignorée.
+- *(Historique 2026-12-06 : PIN `1234` — « 🔒 Admin » → PIN une fois → mode admin
   (déco officielle déplaçable sur l'aperçu) **et** « ⚙ Réglages » sans second
-  code. « 🔓 Quitter admin » referme tout. Le code n'est jamais affiché aux invités.
+  code. « 🔓 Quitter admin » referme tout.)*
 - **Thème** : on conserve **uniquement `studio`**. Festif et Minimal sont retirés
   (plus de sélecteur de thème). *(Divergence avec l'actuel — à nettoyer.)*
-- Réglages : accent, **dossier de stockage des photos**. *(2026-12-10 :
+- Réglages : **dossier de stockage des photos**. *(2026-12-23 : couleur
+  d'accent retirée — demande ; toujours celle du thème, clé `accentOverride`
+  ignorée.)* *(2026-12-10 :
   taille des boutons, zoom de recadrage, partie conservée et bouton
   « Affichage plein écran » retirés — demande.)* Onglet **« Décoration »** : importer / remplacer / supprimer
   l'image officielle, la rendre **obligatoire** ou facultative.
@@ -283,7 +304,7 @@ Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
 2. ⚠️ **Orientation caméra** : rotation 0/180° de l'appareil Canon en admin
    (`cameraRotation`). **À valider sur le matériel** (§13).
 3. ✅ **Impression** : choix décorée/brute (suit l'onglet galerie) + 1 copie fixe.
-4. **Suppression galerie** : restreindre à l'admin (PIN).
+4. **Suppression galerie** : restreindre à l'admin.
 5. **Ré-édition non destructive** : créer une nouvelle photo, conserver l'original.
 6. ~~Rotation/zoom admin~~ : faits puis **retirés tous deux le 2026-12-10**
    (demande) — image entière, appareil à l'endroit.
@@ -291,7 +312,7 @@ Issus de la revue du 2026-06-25 (par ordre suggéré de priorité) :
 8. **Dossier de stockage configurable** en admin (au lieu du chemin en dur).
 9. **Purge admin** des photos (tout / avant date).
 10. ✅ **Minuteurs** : 15 s retiré (3/5/10) — fait le 2026-11-28.
-11. **Forcer le changement de PIN** à la première configuration.
+11. 🗑️ ~~Forcer le changement de PIN~~ : sans objet, code retiré le 2026-12-21.
 12. **Aucun test automatisé** (dette transverse).
 13. 🗑️ **Sélection d'objectif** : sans objet depuis le passage au Canon (2026-11-28).
 

@@ -114,7 +114,7 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     this.printMsg.set(null);
     try {
       // Imprime la version actuellement affichée (onglet « Avec déco » / « Sans déco »).
-      const res = await this.storage.print(p.id, this.viewTab());
+      const res = await this.storage.print(p, this.viewTab());
       this.printMsg.set(
         res.duplicate
           ? 'Ce tirage est déjà en file — rien n\'a été ajouté.'
