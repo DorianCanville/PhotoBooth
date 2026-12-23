@@ -105,7 +105,8 @@ Avant de modifier un comportement, lis la section concernée de
   sortie dans `~/.cache/photobooth.log`. `main.js` refuse une 2e instance
   (`requestSingleInstanceLock`) : cliquer l'icône du bureau ne casse rien.
 - **Dossier des décos** (2026-12-23) : `~/Desktop/Décos PhotoBooth/`, ouvert par
-  défaut par « + Ajouter une image » (`dialog` natif, pas `<input type=file>`).
+  défaut par « + Ajouter une image » : vignettes **dans la borne**. Ne pas revenir à la
+  boîte native comme chemin normal (appui long au doigt → elle disparaît).
 - **Clé USB** (2026-12-23) : `electron/usb.js`, réglage `photoDest`
   (`pc`/`usb`/`both`). Tout y est **asynchrone** (une clé lente figerait la
   borne) et un échec retombe toujours sur le PC. `lsblk` **avec la colonne

@@ -224,7 +224,10 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
   avec sa propre position / taille / rotation. **Plus aucun sticker** :
   l'invité ne pose, n'importe ni ne déplace rien. Plus de texte.
 - **Dossier des décos** *(2026-12-23)* : `~/Desktop/Décos PhotoBooth/`, créé au
-  démarrage. On y dépose les images ; « + Ajouter une image » **s'ouvre dessus**.
+  démarrage. On y dépose les images ; « + Ajouter une image »
+  montre leurs **vignettes dans la borne** (nom, taille en pixels) ; appui bref ou
+  long = ajoutée. « Autre dossier… » ouvre la boîte du système, à éviter au
+  doigt : un appui long la fait passer derrière la borne (signalé le 2026-12-23).
   L'image choisie est copiée dans `settings.json` : la retirer du dossier ne
   l'enlève pas de la borne.
 - Position en **% du cadre 3:2** (indépendante de la résolution de sortie),

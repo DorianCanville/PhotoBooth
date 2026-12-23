@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('photobooth', {
   formatKey: (id) => ipcRenderer.invoke('storage:format', id), // EFFACE la clé
   // Clé débranchée : le stockage vient de repasser sur le PC.
   onKeyLost: (cb) => { ipcRenderer.on('storage:keyLost', () => cb()); },
+  // Images de « Décos PhotoBooth » : noms, puis { mime, bytes }.
+  listDecos: () => ipcRenderer.invoke('deco:list'),
+  readDeco: (name) => ipcRenderer.invoke('deco:read', name),
   // Boîte de choix ouverte sur « Décos PhotoBooth » (Bureau) → data URL ou null.
   pickDeco: () => ipcRenderer.invoke('deco:pick'),
   // Impression. `print` rend la main dès que CUPS a ACCEPTÉ le travail : la

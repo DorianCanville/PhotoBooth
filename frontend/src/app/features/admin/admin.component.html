@@ -49,9 +49,31 @@
             <span class="switch" [class.on]="decoService.mandatory()"></span>
           </button>
 
+          @if (picks(); as list) {
+            <!-- Appui bref ou long (contextmenu) : même effet, l'image est ajoutée. -->
+            <div class="content-head">
+              <h3>Choisir une image</h3>
+              <div class="head-actions">
+                <button class="pb-btn" [disabled]="decoBusy()" (click)="addDeco()">Autre dossier…</button>
+                <button class="pb-btn" (click)="closePicker()">Annuler</button>
+              </div>
+            </div>
+            @if (decoError()) { <p class="alert">⚠ Impossible d'ajouter cette image. Essaie un fichier PNG ou JPEG.</p> }
+            @if (list.length === 0) { <p class="empty-msg">Aucune image dans « Décos PhotoBooth » sur le Bureau.</p> }
+            <div class="pick-list">
+              @for (p of list; track p.name) {
+                <button class="pick" [disabled]="decoBusy()" (click)="addDeco(p.name)"
+                  (contextmenu)="$event.preventDefault(); addDeco(p.name)">
+                  <span class="deco-preview">@if (p.url) { <img [src]="p.url" alt="" draggable="false" /> }</span>
+                  <b>{{ p.name }}</b>
+                  <span class="row-hint">{{ p.size || '…' }}</span>
+                </button>
+              }
+            </div>
+          } @else {
           <div class="content-head">
             <h3>Décorations</h3>
-            <button class="pb-btn pb-btn-accent" [disabled]="decoBusy()" (click)="addDeco()">+ Ajouter une image</button>
+            <button class="pb-btn pb-btn-accent" [disabled]="decoBusy()" (click)="openPicker()">+ Ajouter une image</button>
           </div>
 
           <p class="row-hint">Taille idéale pour un cadre complet : <b>4000 × 2667 pixels</b> (paysage 3:2), en PNG transparent.</p>
@@ -73,6 +95,7 @@
               </div>
             }
           </div>
+          }
         </div>
       }
 

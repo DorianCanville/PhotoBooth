@@ -33,7 +33,7 @@
 | Fonction | Statut | Détails |
 |---|---|---|
 | Décorations officielles | ✅ *(plusieurs depuis le 2026-12-10)* | Une ou **plusieurs** images (logos, cadres…) ajoutées par l'admin (Réglages → **Affichage et déco** : ajouter, éditer, supprimer avec confirmation). **« Éditer »** *(2026-12-23)* ouvre l'aperçu avec cette seule déco modifiable, les autres estompées et verrouillées : glisser, poignées ⟳ / ↘, barre du bas (taille, rotation, « Centrer et redresser »). « Terminer » en haut à gauche. `settings.json` : `officialDecos` (liste) + `officialDecoMandatory` ; l'ancien `officialDeco` est repris automatiquement. |
-| Dossier des décos | ✅ *(2026-12-23)* | `~/Desktop/Décos PhotoBooth/` (créé au démarrage) : « + Ajouter une image » s'ouvre dessus (boîte native, IPC `deco:pick`, PNG/JPEG/WebP/GIF/SVG). |
+| Dossier des décos | ✅ *(2026-12-23)* | `~/Desktop/Décos PhotoBooth/` (créé au démarrage) : « + Ajouter une image » montre ses vignettes dans la borne (IPC `deco:list` / `deco:read`, PNG/JPEG/WebP/GIF/SVG) ; « Autre dossier… » = boîte native (`deco:pick`). |
 | Obligatoires / facultatives | ✅ | **Une seule règle pour toutes** : réglage admin « Obligatoires » (`officialDecoMandatory`). Oui : toujours affichées, pas de bouton invité. Non : bouton rond icône seule (✦) à gauche de la barre du bas, affiche/retire **toutes** les décos ; revient à « affichées » après chaque prise. Jamais en rafale ×4. |
 | Visible pendant le décompte | ✅ | L'invité pose avec ; masquée en revue seulement. Sur la photo si affichée au déclenchement. |
 | ~~Stickers / textes / verrouillage~~ | 🗑️ | Retirés (2026-12-10 : stickers, sélecteur, placement admin ; textes avant). `customStickers` de `settings.json` ignoré. |

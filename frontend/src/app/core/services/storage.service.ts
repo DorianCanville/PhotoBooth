@@ -140,6 +140,8 @@ interface PhotoboothBridge {
   getSettings(): Promise<Record<string, unknown>>;
   saveSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
   pickDeco(): Promise<string | null>;
+  listDecos(): Promise<string[]>;
+  readDeco(name: string): Promise<{ mime: string; bytes: Uint8Array }>;
   storageStatus(): Promise<StorageStatus>;
   pcDays(): Promise<PcDay[]>;
   copyDays(days: string[]): Promise<{ copied: number; photos: number }>;
@@ -244,6 +246,12 @@ export class StorageService {
   /** Image choisie dans « Décos PhotoBooth » (data URL), null si annulé. */
   pickDeco(): Promise<string | null> {
     return this.bridge.pickDeco();
+  }
+  /** Noms des images de « Décos PhotoBooth » (Bureau). */
+  listDecos(): Promise<string[]> { return this.bridge.listDecos(); }
+  async readDeco(name: string): Promise<Blob> {
+    const { mime, bytes } = await this.bridge.readDeco(name);
+    return new Blob([bytes as BlobPart], { type: mime });
   }
 
   storageStatus(): Promise<StorageStatus> { return this.bridge.storageStatus(); }

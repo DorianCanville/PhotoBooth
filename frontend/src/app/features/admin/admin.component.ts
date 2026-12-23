@@ -68,6 +68,9 @@ export class AdminComponent implements OnInit, OnDestroy {
   /** Déco dont la suppression attend une confirmation (2e appui). */
   confirmDelete = signal<string | null>(null);
   decoBusy = signal(false);
+  /** Images proposées à l'ajout (null = fermé). */
+  picks = signal<{ name: string; url?: string; size?: string }[] | null>(null);
+  private pickRun = 0;
   decoError = signal(false);
 
   /** Aperçu en direct plein écran (« cover ») ; non = carte exacte (spéc §1.1). */
@@ -95,6 +98,7 @@ export class AdminComponent implements OnInit, OnDestroy {
     if (this.printerWatch !== undefined) clearInterval(this.printerWatch);
     clearInterval(this.diskWatch);
     clearTimeout(this.holdTimer);
+    this.closePicker();
     if (this.testUrl()) URL.revokeObjectURL(this.testUrl()!);
   }
 
@@ -304,6 +308,7 @@ export class AdminComponent implements OnInit, OnDestroy {
     this.formatAsk.set(null);
     this.days.set(null);
     this.copiedDays.set(null);
+    this.closePicker();
     if (t === 'storage') void this.refreshDisk();
   }
 
@@ -342,18 +347,75 @@ export class AdminComponent implements OnInit, OnDestroy {
   }
 
   /** Ajout d'une image officielle (centrée, à placer ensuite avec « Éditer »). */
-  async addDeco(): Promise<void> {
+  // ── Choix d'une image (spéc §6) : vignettes du dossier des décos, dans la
+  // borne. La boîte du système passait derrière elle sur un appui long.
+  async openPicker(): Promise<void> {
+    this.decoError.set(false);
+    this.closePicker();
+    const run = this.pickRun;
+    let names: string[];
+    try { names = await this.storage.listDecos(); } catch (e) {
+      console.error('[Admin] dossier des décos :', e);
+      names = [];
+    }
+    if (run !== this.pickRun) return;
+    this.picks.set(names.map(name => ({ name })));
+    // Une par une : un PNG 4000 × 2667 décodé pèse ~43 Mo.
+    for (const name of names) {
+      const v = await this.thumbOf(name).catch(() => ({ size: 'illisible' as string, url: undefined }));
+      if (run !== this.pickRun) { if (v.url) URL.revokeObjectURL(v.url); return; }
+      this.picks.update(l => l && l.map(p => (p.name === name ? { ...p, ...v } : p)));
+    }
+  }
+
+  private async thumbOf(name: string): Promise<{ url: string; size?: string }> {
+    const blob = await this.storage.readDeco(name);
+    if (blob.type === 'image/svg+xml') return { url: URL.createObjectURL(blob) };
+    const full = await createImageBitmap(blob);
+    const c = document.createElement('canvas');
+    c.width = 480;
+    c.height = Math.max(1, Math.round((480 * full.height) / full.width));
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(full, 0, 0, c.width, c.height);
+    const size = `${full.width} × ${full.height}`;
+    full.close();
+    const small = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
+    if (!small) throw new Error('vignette impossible');
+    return { url: URL.createObjectURL(small), size };
+  }
+
+  closePicker(): void {
+    this.pickRun++;
+    for (const p of this.picks() ?? []) if (p.url) URL.revokeObjectURL(p.url);
+    this.picks.set(null);
+  }
+
+  /** `name` : image du dossier ; sans nom : « Autre dossier… » (boîte système). */
+  async addDeco(name?: string): Promise<void> {
     if (this.decoBusy()) return;
     this.decoBusy.set(true);
     this.decoError.set(false);
     try {
-      const url = await this.storage.pickDeco();
-      if (url) await this.decoService.addOfficialImage(url);
+      const url = name ? await this.dataUrl(await this.storage.readDeco(name)) : await this.storage.pickDeco();
+      if (url) {
+        await this.decoService.addOfficialImage(url);
+        this.closePicker();
+      }
     } catch (e) {
       console.error('[Admin] ajout de déco échoué :', e);
       this.decoError.set(true);
     } finally {
       this.decoBusy.set(false);
     }
+  }
+
+  private dataUrl(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
   }
 }

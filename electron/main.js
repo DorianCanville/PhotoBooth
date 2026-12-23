@@ -201,6 +201,18 @@ ipcMain.handle('storage:progress', () => ({ ...library.progress }));
 ipcMain.handle('storage:eject', () => usb.eject());
 ipcMain.handle('storage:format', (_e, id) => usb.format(String(id)));
 
+// Images du dossier des décos, choisies DANS la borne (vignettes tactiles).
+const decoMime = (name) => DECO_MIME[path.extname(name).slice(1).toLowerCase()];
+ipcMain.handle('deco:list', async () => (await fs.promises.readdir(decosDir(), { withFileTypes: true }))
+  .filter((f) => !f.isDirectory() && !f.name.startsWith('.') && decoMime(f.name))
+  .map((f) => f.name).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })));
+ipcMain.handle('deco:read', async (_e, name) => {
+  if (typeof name !== 'string' || path.basename(name) !== name || !decoMime(name)) throw new Error('image inconnue');
+  return { mime: decoMime(name), bytes: await fs.promises.readFile(path.join(decosDir(), name)) };
+});
+
+// « Autre dossier… » : boîte du système (un appui long au doigt la fait passer
+// derrière la borne, signalé le 2026-12-23 : ne plus en faire le chemin normal).
 // Choix d'une image de déco → data URL, ou null si annulé. Boîte native et non
 // <input type="file"> : lui ne permet pas de choisir le dossier d'ouverture.
 ipcMain.handle('deco:pick', async (e) => {
