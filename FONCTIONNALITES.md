@@ -42,8 +42,8 @@
 
 | Fonction | Statut | Détails |
 |---|---|---|
-| Liste des photos | ✅ | Galerie PLEIN ÉCRAN (fondu/translation), en-tête sur une ligne (titre, compteurs, onglets, fermer), grille `auto-fill minmax(280px,1fr)` de tuiles 4:3 uniformes (div à ratio explicite + img absolue `cover`), miniatures 480×320 dans les **deux** onglets (jamais le JPEG plein dans la grille), chargement paresseux. Peinture de l'aperçu caméra suspendue tant que la galerie est ouverte (fluidité du défilement). |
-| Visualisation deco / brut | ✅ | Onglets `deco` / `raw`. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
+| Liste des photos | ✅ | Galerie PLEIN ÉCRAN (fondu/translation), en-tête sur une ligne (titre, compteurs, fermer), grille `auto-fill minmax(280px,1fr)` de tuiles 4:3 uniformes (div à ratio explicite + img absolue `cover`), miniatures 480×320 (jamais le JPEG plein dans la grille), chargement paresseux. Peinture de l'aperçu caméra suspendue tant que la galerie est ouverte (fluidité du défilement). |
+| Visualisation deco / brut | ✅ | Grille : version décorée si elle existe, sans onglets *(2026-12-23)* ; bascule avec / sans déco dans la visionneuse seulement. Visionneuse plein écran : image maximale, précédent/suivant + balayage tactile, imprimer (état « Impression… » par photo, badge « imprimée » mis à jour sans rechargement), éditer, supprimer. |
 | Suppression | ✅ | Avec confirmation (miniature, Annuler / Supprimer) *(2026-12-23)*. Efface les fichiers du stockage lu. |
 | Compteur de photos (badge) | ✅ | Synchronisé avec la capture. |
 | Impression | ✅ | **Recentrée** *(2026-12-21)* : la SELPHY décale l'image (13,5 mm perdus à gauche, 0,5 à droite, 5,5 en haut/bas, mesuré) ; photo simple → page composée à l'envoi, photo posée sur la zone visible (fichier temporaire) ; photomaton → grille déjà placée. Choix version décorée/brute (suit l'onglet) + 1 copie fixe. Aussi depuis la revue (« Garder & imprimer »). |

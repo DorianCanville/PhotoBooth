@@ -20,6 +20,7 @@ export class GalleryComponent implements OnChanges, OnDestroy {
 
   photos = signal<Photo[]>([]);
   selected = signal<Photo | null>(null);
+  /** Version montrée dans la visionneuse (la grille montre toujours la déco). */
   viewTab = signal<'deco' | 'raw'>('deco');
   /** Id de la photo en cours d'impression (null = aucune). */
   printingId = signal<string | null>(null);
@@ -143,15 +144,11 @@ export class GalleryComponent implements OnChanges, OnDestroy {
 
   photoFileUrl(p: Photo): string { return this.storage.getPhotoUrl(p.filename); }
   /**
-   * Source de la grille : TOUJOURS une miniature 480×320 quand elle existe
-   * (les deux onglets). Un JPEG plein (jusqu'à 6000 px) par tuile faisait
-   * saccader le défilement ; les manquantes sont générées par ThumbnailService.
+   * Source de la grille : la version décorée si elle existe, sinon la photo
+   * (spéc §7bis). TOUJOURS la miniature 480×320 quand elle existe : un JPEG
+   * plein par tuile faisait saccader le défilement (cf. ThumbnailService).
    */
   gridUrl(p: Photo): string {
-    if (this.viewTab() === 'raw' && p.filenameRaw) {
-      if (p.filenameThumbRaw) return this.storage.getPhotoUrl(p.filenameThumbRaw);
-      return this.photoRawUrl(p) ?? this.photoFileUrl(p);
-    }
     return p.filenameThumb ? this.storage.getPhotoUrl(p.filenameThumb) : this.photoFileUrl(p);
   }
   photoRawUrl(p: Photo): string | null {
@@ -163,7 +160,7 @@ export class GalleryComponent implements OnChanges, OnDestroy {
     const idx = this.selectedIndex();
     if (idx < 0) return;
     const next = list[idx + dir];
-    if (next) this.selected.set(next);
+    if (next) this.openPhoto(next); // chaque photo s'ouvre avec sa déco
   }
 
   // ── Balayage tactile gauche/droite dans la visionneuse (pointer events) ──

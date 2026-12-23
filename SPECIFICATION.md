@@ -259,7 +259,9 @@ fermeture. La grille n'affiche **que des miniatures 480×320** (jamais le JPEG p
 - **Plus de ré-édition** *(2026-12-10)* : l'éditeur servait à ajouter des
   stickers à une photo existante ; retiré avec les stickers. Chaque photo a
   déjà sa version décorée et sa version brute.
-- Visualisation deco / brut conservée (onglets). *(2026-12-23)* Dans la
+- **Grille** *(2026-12-23)* : chaque photo avec sa déco si elle en a une, sinon
+  sans ; plus d'onglets. La bascule avec / sans déco n'existe que dans la
+  **visionneuse**, et chaque photo s'y ouvre avec sa déco. *(2026-12-23)* Dans la
   visionneuse, **pas de bascule** si la photo n'a qu'une version (prise sans
   déco, photomaton).
 
